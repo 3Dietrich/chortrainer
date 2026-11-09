@@ -260,6 +260,7 @@ const GRUNDTON = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, H: 11, B: 10 };   // deut
 const ART = {
     '': [0, 4, 7], 'm': [0, 3, 7], '7': [0, 4, 7, 10], 'm7': [0, 3, 7, 10], 'maj7': [0, 4, 7, 11],
     '6': [0, 4, 7, 9], 'm6': [0, 3, 7, 9], 'sus4': [0, 5, 7], 'sus2': [0, 2, 7], 'dim': [0, 3, 6],
+    '5': [0, 7],   // leer, ohne Terz (Grundton und Quinte), z.B. "D5" in Bereit 35
     '1': [0],   // nur der Grundton (in Oktaven), z.B. "A1" am Schluss
 };
 
