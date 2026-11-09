@@ -3146,7 +3146,9 @@ function offlineMoeglich() {
 function offlineProgrammDateien() {
     return ['./', document.querySelector('link[rel=stylesheet]').getAttribute('href'),
         ...Array.from(document.scripts, s => s.getAttribute('src')).filter(Boolean),
-        'sonivox.sf2', 'font/Bravura.woff2', 'font/Bravura.woff'];
+        'sonivox.sf2', 'font/Bravura.woff2', 'font/Bravura.woff',
+        // Begleitung (@dd 20261109: auch ohne Netz); ihr Ablauf kommt über die Grundausstattung in sw.js
+        'begleitung.html', 'begleitung.js'];
 }
 
 // Freigegebene Lieder mit ihren Dateien (gesperrte zählen ohne Login nicht mit).

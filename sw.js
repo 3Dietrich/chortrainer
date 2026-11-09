@@ -14,7 +14,9 @@ const WARTEN_MS = 4000;
 const GRUNDAUSSTATTUNG = [
     './', 'style.css', 'trainer.js', 'alphaTab_v1_8_1.js', 'sonivox.sf2',
     'font/Bravura.woff2', 'font/Bravura.woff', 'Bereit.musicxml', 'bereit.mp3',
-    'icon-192.png', 'favicon-32.png', 'apple-touch-icon.png'
+    'icon-192.png', 'favicon-32.png', 'apple-touch-icon.png',
+    // Begleitung (@dd 20261109: auch ohne Netz), auch wenn sie online noch nie geöffnet wurde
+    'begleitung.html', 'begleitung.js', 'Bereit.ablauf.json'
 ];
 
 self.addEventListener('install', event => {
@@ -42,9 +44,13 @@ self.addEventListener('fetch', event => {
     else event.respondWith(netzZuerst(event));
 });
 
-// Seitenaufrufe (auch mit ?song=…) unter einem Schlüssel speichern
+// Seitenaufrufe ohne ?…: der Trainer (auch mit ?song=…) unter './', andere Seiten (begleitung.html) unter
+// ihrem eigenen Namen, sonst überschreibt die eine Seite die andere im Speicher
 function schluessel(req) {
-    return req.mode === 'navigate' ? new URL('./', self.registration.scope).href : req.url;
+    if (req.mode !== 'navigate') return req.url;
+    const u = new URL(req.url), basis = new URL('./', self.registration.scope);
+    if (u.pathname === basis.pathname || u.pathname === basis.pathname + 'index.html') return basis.href;
+    return u.origin + u.pathname;
 }
 
 async function ausSpeicher(req) {
