@@ -29,6 +29,8 @@ try {
     --fokus: #ffd25a; --weiter: #3f301a;
     --fremd: #8fb3c9; --pad-fremd: #86a9bf; --pad-fremd-b: #a9cade; --an-fremd: #c3dbe7; --an-fremd-b: #eef6fa;
     --fremd-pad: rgba(120,160,190,.10); --fremd-rand: rgba(140,180,210,.30);
+    /* Abschnitte (@dd 20261109): ab Anfang der Stimme, ab flehend, ab strahlend; warm und zurückhaltend */
+    --ber1: #3a2f27; --ber2: #3d2a2c; --ber3: #42361b;
     --laeuft: #3d6136; --schaetzt: #6a5a30;
     --blase: #fff7e0; --blase-text: #1b1712; --schatten: rgba(0,0,0,.45);
     color-scheme: dark;
@@ -41,6 +43,7 @@ try {
     --fokus: #9a6c00; --weiter: #f5dcae;
     --fremd: #3a6884; --pad-fremd: #4a7590; --pad-fremd-b: #24526e; --an-fremd: #24526e; --an-fremd-b: #0f3a55;
     --fremd-pad: rgba(70,120,160,.10); --fremd-rand: rgba(70,120,160,.35);
+    --ber1: #f6e8d2; --ber2: #f5dfd8; --ber3: #f4edcc;
     --laeuft: #cde5c3; --schaetzt: #eedfae;
     --blase: #1f1d19; --blase-text: #f8f2e6; --schatten: rgba(60,50,30,.25);
     color-scheme: light;
@@ -114,6 +117,10 @@ header h1 { font-size: 22px; margin: 0; font-weight: 700; white-space: nowrap; o
     overflow: hidden; text-align: left; color: var(--pad-text); border-radius: 7px; }
 #streifen button .t { display: block; font-size: 13px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #streifen button .w { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Abschnitte farbig hinterlegt (@dd 20261109): Anfang der eigenen Stimme, flehend, strahlend */
+#streifen button.ber1, #marken button.ber1 { background: var(--ber1); }
+#streifen button.ber2, #marken button.ber2 { background: var(--ber2); }
+#streifen button.ber3, #marken button.ber3 { background: var(--ber3); }
 #streifen button.an { background: var(--an); border-color: var(--an-rand); color: var(--an-text); }
 /* Wort: Tippsilbe kräftig, der Rest des Wortes zurückgenommen, auch auf der aktiven Stelle */
 #streifen button b { color: var(--text); font-weight: 800; font-size: 1.12em; }

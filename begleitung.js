@@ -1186,6 +1186,23 @@ setInterval(() => { if (U.laeuft) zeigen(); }, 100);
 
 let PADS = [];   // je Abschnitt { gross } (Wort mit Tippsilbe, „–“ oder Wort einer anderen Stimme), für die Anzeige oben
 
+/**
+ * Abschnitte im Streifen (@dd 20261109): ab dem Anfang der eigenen Stimme Farbe 1, ab den Marken aus dem Ablauf
+ * (Bereit: flehend, strahlend) Farbe 2 und 3. Davor (die Stimme singt noch nicht) ohne Farbe.
+ */
+function abschnittGrenzen() {
+    const g = [];
+    const si = stimmeIndex(E.stimme);
+    if (si >= 0 && P.noten[si] && P.noten[si][0]) g.push([SEG[stimmanfangIndex()], 1]);
+    ((A && A.marken) || []).forEach(([stelle], k) => g.push([stellePos(stelle), Math.min(3, k + 2)]));
+    return g.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+}
+function abschnittBei(g, pos) {
+    let ab = 0;
+    for (const [p, n] of g) if (p <= pos + 1e-6) ab = n;
+    return ab;
+}
+
 function streifenZeigen() {
     const s = $('streifen');
     s.innerHTML = '';
@@ -1196,6 +1213,7 @@ function streifenZeigen() {
     s.classList.toggle('viertel', viertel);
     s.style.setProperty('--schlaege', schlaege);
     s.style.setProperty('--schlaege2', schlaege * 2);
+    const abschnitte = abschnittGrenzen();
     SEG.forEach((pos, i) => {
         const b = document.createElement('button');
         const text = textIn(pos, segEnde(i)), ak = akkordeIn(pos, segEnde(i));
@@ -1232,6 +1250,8 @@ function streifenZeigen() {
         }
         // Pad, auf dem die eigene Stimme nicht singt: deutlich anders (kein Kartenkörper, blau, kursiv)
         if (!/^<b>–<\/b>$/.test(gross) && (gross === '·' || gross.startsWith('<span class="fremd">'))) b.classList.add('fremdpad');
+        const ab = abschnittBei(abschnitte, pos);
+        if (ab) b.classList.add('ber' + ab);
         PADS.push({ gross: oben2 || gross });
         b.innerHTML = `<span class="t">${oben}</span><span class="w">${gross}</span>` + (klein ? `<span class="k">${klein}</span>` : '');
         b.title = (ak ? ak + ': ' : '') + text;
@@ -1654,6 +1674,7 @@ function themaFarbe() {
             const b = document.createElement('button');
             b.textContent = name;
             b.title = (anfang ? 'Anfang deiner Stimme: ' : '') + 'Takt ' + segName(SEG[i]);
+            b.classList.add('ber' + (abschnittBei(abschnittGrenzen(), SEG[i]) || 1));   // Farbe des Abschnitts, zu dem er führt
             b.addEventListener('click', () => {
                 const ziel = s.children[i];
                 streifenAngefasst = jetzt();
