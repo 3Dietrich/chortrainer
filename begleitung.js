@@ -1641,15 +1641,21 @@ function themaFarbe() {
     const verstecken = () => { k.hidden = true; };
     const markenWeg = () => { mk.hidden = true; };
     // Sprungmarken (@dd 20261109, Bereit: flehend, strahlend): beim schnellen Runterwischen unten im Streifen
-    const markenZeigen = () => {
-        const liste = (A && A.marken) || [];
+    const markenZeigen = hoch => {
+        // dazu „Anfang“ der eigenen Stimme (@dd 20261109: S, A, B); beginnt sie das Lied (Tenor), nur beim Hochwischen
+        const liste = ((A && A.marken) || []).map(([stelle, name]) => [segIndex(stellePos(stelle)), name]);
+        const eigen = stimmanfangIndex(), si0 = stimmeIndex(E.stimme);
+        const frueheste = Math.min(...P.noten.map(n => (n && n[0] ? n[0].t : Infinity)));
+        if (si0 >= 0 && P.noten[si0] && P.noten[si0][0] && (hoch || P.noten[si0][0].t > frueheste + 1e-6)) liste.push([eigen, 'Anfang', true]);
         if (!liste.length) return;
-        if (!mk.children.length) for (const [stelle, name] of liste) {
+        liste.sort((x, y) => x[0] - y[0] || (y[2] ? 1 : 0) - (x[2] ? 1 : 0));
+        mk.innerHTML = '';
+        for (const [i, name, anfang] of liste) {
             const b = document.createElement('button');
             b.textContent = name;
-            b.title = 'Takt ' + stelle;
+            b.title = (anfang ? 'Anfang deiner Stimme: ' : '') + 'Takt ' + segName(SEG[i]);
             b.addEventListener('click', () => {
-                const ziel = s.children[segIndex(stellePos(stelle))];
+                const ziel = s.children[i];
                 streifenAngefasst = jetzt();
                 if (ziel) rollen(s, Math.max(0, Math.min(s.scrollHeight - s.clientHeight, s.scrollTop + ziel.getBoundingClientRect().top - s.getBoundingClientRect().top - 4)));
                 markenWeg();
@@ -1657,7 +1663,8 @@ function themaFarbe() {
             mk.appendChild(b);
         }
         k.hidden = true;
-        mk.style.top = (s.getBoundingClientRect().bottom - 60) + 'px';
+        // hoch: oben im Streifen, runter: unten (dort, wohin es geht)
+        mk.style.top = (hoch ? s.getBoundingClientRect().top + 10 : s.getBoundingClientRect().bottom - 60) + 'px';
         mk.hidden = false;
         clearTimeout(mkWeg);
         mkWeg = setTimeout(markenWeg, 2500);
@@ -1667,14 +1674,10 @@ function themaFarbe() {
         const v = (top - letzt.top) / Math.max(1, t - letzt.t) * 1000;   // Pixel je Sekunde, negativ = nach oben
         letzt = { top, t };
         if (top < 40) { verstecken(); return; }
-        if (v > 1500 && !rollen.laeuft && jetzt() - streifenAngefasst < 3) markenZeigen();   // schnell runter wischen
+        // schnell scrollen, hoch oder runter (@dd 20261109): Anfang, flehend, strahlend
+        if (v > 1500 && !rollen.laeuft && jetzt() - streifenAngefasst < 3) markenZeigen(false);
         // nur wenn der Mensch wischt (nicht beim Mitführen), schnell nach oben und schon ein Stück unten
-        if (v < -1500 && top > s.clientHeight && jetzt() - streifenAngefasst < 3) {
-            k.style.top = (s.getBoundingClientRect().top + 10) + 'px';
-            k.hidden = false; markenWeg();
-            clearTimeout(weg);
-            weg = setTimeout(verstecken, 2500);
-        }
+        if (v < -1500 && top > s.clientHeight && jetzt() - streifenAngefasst < 3) markenZeigen(true);
     }, { passive: true });
     // zum Anfang der eigenen Stimme (@dd 20261108): das Pad mit ihrem ersten Ton, nach oben
     k.addEventListener('click', () => { zumStimmanfang(false); verstecken(); });
