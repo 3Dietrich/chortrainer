@@ -1212,6 +1212,9 @@ function streifenZeigen() {
         if (stimmeAn(pos, si) === 'halten') {
             gross = '<b>–</b>';
             klein = kleinText(pos, bis, si);
+            // Viertel (@dd 20261109, Bereit 18:4 „– er-“): setzt im Schlag nach dem Halten eine Silbe ein, steht sie
+            // gleich hinter dem Strich in der Hauptzeile statt klein darunter
+            if (viertel && klein) { gross += ' ' + klein; klein = ''; }
         } else {
             const eigen = wortAn(pos, bis, si, viertel);
             if (eigen) {
