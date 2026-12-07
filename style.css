@@ -315,6 +315,18 @@ svg { display: block; }
 
 .seg .v-btn.all { flex: 1.3; }
 
+/* Viele Stimmen auf schmalem Handy (trainer.js, stimmenLeisteEinpassen): Leiste setzt sich enger,
+   damit auch die letzte Stimme (Bass) sichtbar und antippbar bleibt */
+.seg .v-nr { font-size: inherit; }
+.seg.eng { gap: 2px; padding: 3px 2px; }
+.seg.eng .v-btn { padding-left: 2px; padding-right: 2px; font-size: 16px; }
+.seg.eng .v-btn.all { flex: 1.15; }
+.seg.eng .v-nr { font-size: .72em; }
+.seg.enger .v-btn { padding-left: 1px; padding-right: 1px; font-size: 14px; }
+.p-voices:has(.seg.enger) .nur-btn { width: 34px; }
+.p-voices:has(.seg.enger) .chor-regler { width: 44px; }
+.p-voices:has(.seg.enger) .chor-regler svg { width: 40px; }
+
 /* „neu“ in den Noten über dem ersten geänderten Takt (trainer.js, neuTakteMarkieren).
    Gelb = neue Fassung aktiv. Trefferfläche größer als das Schildchen. */
 .neu-marke { position: absolute; z-index: 5; padding: 3px 7px; border-radius: 6px;

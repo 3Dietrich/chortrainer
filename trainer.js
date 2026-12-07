@@ -675,14 +675,17 @@ function generateVoiceButtons(score) {
         btn.className = 'v-btn toggle-voice-btn';
         btn.id = 'voice-btn-' + item.index;
 
-        // Kurzlabel: S1, A, T2 …
-        let shortLabel = item.normName.charAt(0).toUpperCase();
-        const numMatch = item.name.match(/\d+/);
-        if (numMatch) shortLabel += numMatch[0];
-
+        // Kurzlabel: S1, A, T2 … (Ziffer eigenes Element, damit sie in der engen Leiste kleiner werden kann)
         const spanShort = document.createElement('span');
         spanShort.className = 'btn-short-text';
-        spanShort.innerText = shortLabel;
+        spanShort.innerText = item.normName.charAt(0).toUpperCase();
+        const numMatch = item.name.match(/\d+/);
+        if (numMatch) {
+            const nr = document.createElement('small');
+            nr.className = 'v-nr';
+            nr.innerText = numMatch[0];
+            spanShort.appendChild(nr);
+        }
 
         const spanLong = document.createElement('span');
         spanLong.className = 'btn-long-text';
@@ -693,7 +696,29 @@ function generateVoiceButtons(score) {
         btn.onclick = () => toggleTrack(item.index);
         container.appendChild(btn);
     });
+    stimmenLeisteEinpassen();
 }
+
+/**
+ * Stimmenleiste auf schmalen Handys einpassen: Bei vielen Stimmen (z.B. S S2 A A2 T B
+ * auf 320 px oder quer neben der Bedienung) rutschten die letzten Knöpfe unter den
+ * Nachbarknopf und waren nicht erreichbar. Stufe „eng“: weniger Innenabstand, kleinere
+ * Schrift, Ziffer klein. Stufe „enger“: noch kleiner, Nachbarknöpfe schmaler.
+ * Läuft nach dem Erzeugen und bei jeder Größenänderung der Leiste.
+ */
+function stimmenLeisteEinpassen() {
+    const seg = document.getElementById('voiceControls');
+    if (!seg || !seg.clientWidth) return;   // verborgen (Vollbild): nichts messen
+    const zuBreit = () => seg.scrollWidth > seg.clientWidth + 1;
+    seg.classList.remove('eng', 'enger');
+    if (!zuBreit()) return;
+    seg.classList.add('eng');
+    if (!zuBreit()) return;
+    seg.classList.add('enger');
+}
+// trainer.js steht am Ende von <body>: die Leiste gibt es schon (Drehen, Vollbild zurück, Fenstergröße)
+if (window.ResizeObserver && document.getElementById('voiceControls'))
+    new ResizeObserver(() => stimmenLeisteEinpassen()).observe(document.getElementById('voiceControls'));
 
 /** Einzelne Stimme an-/abwählen. */
 function toggleTrack(index) {
