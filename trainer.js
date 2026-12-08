@@ -301,9 +301,10 @@ async function loadSelectedSong() {
     else api.playbackRange = null;
     // Eintrag "Chor-Login" in der Songauswahl: Auswahl zurücksetzen, zur Anmeldung
     const auswahl = document.getElementById('songSelect');
-    if (auswahl.value === LOGIN_WERT) {
+    if (auswahl.value === LOGIN_WERT || auswahl.value === KANON_LOGIN_WERT) {
+        const ziel = auswahl.value === LOGIN_WERT ? 'login.php' : 'kanon.php';
         if (lastLoadedFile) auswahl.value = lastLoadedFile;
-        location.href = 'login.php';
+        location.href = ziel;
         return;
     }
     // Chip "Gesang" zeigt, ob es für dieses Lied Gesang gibt (sonst klingt "Duu")
@@ -325,6 +326,9 @@ async function loadSelectedSong() {
     // State zurücksetzen
     if (savedVoices) {
         activeTracks = new Set(savedVoices);
+    } else if (document.getElementById('songSelect').selectedOptions[0]?.dataset.kanon !== undefined) {
+        // Kanon ohne gemerkte Wahl: ① gewählt, dann steht nur eine Notenzeile da statt aller Einsätze
+        activeTracks = new Set([0]);
     } else {
         activeTracks.clear();
     }
@@ -679,7 +683,10 @@ function generateVoiceButtons(score) {
         const spanShort = document.createElement('span');
         spanShort.className = 'btn-short-text';
         spanShort.innerText = item.normName.charAt(0).toUpperCase();
-        const numMatch = item.name.match(/\d+/);
+        // Kanon (@dd 20261208): „Einsatz 2“ heißt im Knopf ② wie im Notenblatt
+        const einsatz = item.name.replace(/\u00a0/g, ' ').match(/^Einsatz (\d)$/);
+        const numMatch = einsatz ? null : item.name.match(/\d+/);
+        if (einsatz) spanShort.innerText = '①②③④⑤⑥⑦⑧⑨'[+einsatz[1] - 1];
         if (numMatch) {
             const nr = document.createElement('small');
             nr.className = 'v-nr';
@@ -3115,23 +3122,75 @@ function applySongFromUrl() {
    einen Chor-Login. Sind alle frei (öffentliche Fassung, z.B. pankd.de/noten/), entfallen
    Login-Eintrag, Schlösser, Rückmeldung und die Begrüßung. */
 const LOGIN_WERT = '__login';
+const KANON_LOGIN_WERT = '__kanon';
 const MIT_LOGIN = !!document.querySelector('#songSelect option:not([data-frei])');
 let hatZugang = false;
+let hatKanon = false;    // Kanon-Login (kanon.php, Cookie tvkanon): nur die Kanons
+
+/* Kanons (@dd 20261208): Lieder mit data-kanon. Wer nur zum Kanonsingen kommt (Kanon-Login),
+   sieht ausschließlich die Kanons. Chormitglieder sehen sie zusätzlich, wenn sie sie in den
+   Einstellungen einschalten (je Gerät gemerkt) oder auch den Kanon-Login haben. Ohne jeden Login
+   stehen sie nicht einzeln in der Liste, nur der Eintrag „Kanon-Login“. */
+const KANON_KEY = 'chorTrainerKanons';
+const KANON_OPTIONEN = Array.from(document.querySelectorAll('#songSelect option[data-kanon]'));
+
+function kanonsGewuenscht() {
+    const v = localStorage.getItem(KANON_KEY);
+    return v === null ? hatKanon : v === '1';
+}
 
 async function zugangPruefen() {
     if (!MIT_LOGIN) { hatZugang = false; return; }
     try {
         const res = await fetch('status.php', { cache: 'no-store' });
-        hatZugang = !!(await res.json()).zugang;
+        const st = await res.json();
+        hatZugang = !!st.zugang;
+        hatKanon = !!st.kanon;
     } catch (e) {
         hatZugang = false;
+        hatKanon = false;
     }
+}
+
+// Kanons in der Liste mit Chor-Login: ein- oder ausblenden (Zeile in den Einstellungen)
+function kanonsUmschalten() {
+    const an = !kanonsGewuenscht();
+    try { localStorage.setItem(KANON_KEY, an ? '1' : '0'); } catch (e) {}
+    kanonListeAnwenden();
+    if (!an && document.getElementById('songSelect').selectedOptions[0]?.dataset.kanon !== undefined) {
+        document.getElementById('songSelect').selectedIndex = 0;
+        loadSelectedSong();
+    }
+}
+
+function kanonListeAnwenden() {
+    const select = document.getElementById('songSelect');
+    const zeile = document.getElementById('kanonRow');
+    if (zeile) zeile.parentNode.hidden = !hatZugang || !KANON_OPTIONEN.length;
+    if (!hatZugang) return;
+    const an = kanonsGewuenscht();
+    KANON_OPTIONEN.forEach(o => { if (an) select.add(o); else o.remove(); });
+    if (!select.selectedOptions[0]) select.selectedIndex = 0;
+    const knopf = document.getElementById('kanonBtn');
+    if (knopf) knopf.textContent = an ? 'Ausblenden' : 'Zeigen';
+    const info = document.getElementById('kanonInfo');
+    if (info) info.textContent = an ? 'Stehen unten in der Liedliste.' : 'Zusätzlich in der Liedliste zeigen.';
 }
 
 function zugangAnwenden() {
     document.body.classList.toggle('zugang', hatZugang);
+    document.body.classList.toggle('nur-kanon', !hatZugang && hatKanon);
+    kanonListeAnwenden();
     if (hatZugang || !MIT_LOGIN) return;
     const select = document.getElementById('songSelect');
+    if (hatKanon && KANON_OPTIONEN.length) {
+        // Nur Kanons: alle anderen Lieder verschwinden ganz (auch die freien)
+        Array.from(select.options).forEach(o => { if (o.dataset.kanon === undefined) o.remove(); });
+        if (!select.selectedOptions[0]) select.selectedIndex = 0;
+        return;
+    }
+    // Ohne Login: Kanons nicht einzeln, nur der Login-Eintrag
+    KANON_OPTIONEN.forEach(o => o.remove());
     // Freie Lieder nach oben, darunter die gesperrten
     Array.from(select.querySelectorAll('option[data-frei]')).reverse().forEach(o => select.prepend(o));
     Array.from(select.options).forEach(o => {
@@ -3141,6 +3200,7 @@ function zugangAnwenden() {
         }
     });
     select.add(new Option('🔑 Alle Lieder: Chor-Login', LOGIN_WERT));
+    if (KANON_OPTIONEN.length) select.add(new Option('🔑 Nur Kanons: Kanon-Login', KANON_LOGIN_WERT));
     // Gespeicherter oder per Link gewählter Song gesperrt: ersten freien nehmen
     if (!select.selectedOptions[0] || select.selectedOptions[0].disabled) {
         select.value = select.querySelector('option[data-frei]').value;
@@ -3375,7 +3435,9 @@ const HILFE = [
         'Rückmelden: Wünsche oder Fehler an den Trainer-Betreuer schicken, mit einem Foto der jetzigen Notenansicht. Im Bild rot markieren, was gemeint ist, Persönliches schwärzen. Name freiwillig. Nur mit Chor-Login.']
 ];
 HILFE.push(['Kopfzeile', '.strophewrap', '<span class="k">Alle Strophen</span><span class="k hell">Strophe 2</span>',
-    'Strophe: bei Liedern mit mehreren Strophen spielt „Strophe 2“ nur diesen Durchgang, von der Strophe bis zum Ende ihres Refrains (die letzte bis zum Schluss). Mit Loop wird nur sie wiederholt. Ein markierter Bereich gilt vor der Strophe. „Alle Strophen“ spielt das ganze Lied.']);
+    'Strophe: bei Liedern mit mehreren Strophen spielt „Strophe 2“ nur diesen Durchgang, von der Strophe bis zum Ende ihres Refrains (die letzte bis zum Schluss). Mit Loop wird nur sie wiederholt. Ein markierter Bereich gilt vor der Strophe. „Alle Strophen“ spielt das ganze Lied. Beim Kanon steht hier „Reinkommen“ (die Einsätze ① ② ③ kommen einer nach dem anderen herein) oder „Alle zugleich“ (nur die Strecke, in der alle singen, mit Loop immer wieder).']);
+HILFE.push(['Einstellungen (Zahnrad)', '#kanonRow', '<span class="k hell">Kanons</span>',
+    'Kanons: zeigt die Kanons zusätzlich unten in der Liedliste oder blendet sie wieder aus. Nur mit Chor-Login; wer sich als Kanon-Gast anmeldet, sieht ohnehin nur die Kanons.']);
 // Admin-Regler für den Pegel je Stimme (nur Hörseite am Mac, ?admin): siehe pegelAdmin()
 HILFE.push(['Admin', '#pegelAdmin', '<span class="k">Pegel</span>',
     'Pegel je Stimme (nur für den Admin): gleicht die Lautstärke des Gesangs für dieses Lied ab, in Dezibel. „Speichern“ legt die Werte in pegel.json beim Trainer ab und klappt die Regler wieder zu, beim Ausliefern gelten sie überall. „Pegel ✕“ oder Esc klappt sie ohne Speichern zu.']);
@@ -4206,8 +4268,31 @@ function strophenGemerkt() {
     try { return JSON.parse(localStorage.getItem(STROPHE_KEY) || '{}') || {}; } catch (e) { return {}; }
 }
 
+// Kanon (@dd 20261208): Stimmen „Einsatz 1“ … „Einsatz n“, jede setzt später ein und hört früher auf.
+// „Alle zugleich“ ist die Strecke, in der alle Einsätze singen: vom Einsatz des letzten bis zum Schluss
+// des ersten. Ergebnis [{ start, ende }] in Ticks oder null, wenn das Lied kein Kanon ist.
+function kanonBereich() {
+    if (!api.score || !api.tickCache) return null;
+    const einsaetze = api.score.tracks.filter(t => /^Einsatz \d$/.test(spurName(t)));
+    if (einsaetze.length < 2) return null;
+    let anfang = 0, ende = Infinity;
+    for (const t of einsaetze) {
+        const bars = t.staves[0].bars;
+        const klingt = bars.map(b => b.voices.some(v => v.beats.some(bt => !bt.isRest && !bt.isEmpty)));
+        const erster = klingt.indexOf(true), letzter = klingt.lastIndexOf(true);
+        if (erster < 0) return null;
+        anfang = Math.max(anfang, erster);
+        ende = Math.min(ende, letzter);
+    }
+    const takte = api.tickCache.masterBars;
+    if (ende < anfang || !takte[anfang] || !takte[ende]) return null;
+    return [{ start: takte[anfang].start, ende: takte[ende].end }];
+}
+
 function strophenErmitteln() {
     strophenBereiche = [];
+    const kanon = kanonBereich();
+    if (kanon) return strophenWahlZeigen(kanon, true);
     const verse = Math.max(1, ...Array.from(gesangPartitur.matchAll(/<lyric[^>]*number="(\d+)"/g), m => +m[1]));
     if (api.score && api.tickCache && verse > 1) {
         const mbs = api.score.masterBars;
@@ -4219,15 +4304,26 @@ function strophenErmitteln() {
                 { start: s, ende: i + 1 < starts.length ? starts[i + 1] : takte[takte.length - 1].end }));
         }
     }
+    strophenWahlZeigen(strophenBereiche, false);
+}
+
+// Auswahl in der Kopfzeile: Strophen, beim Kanon „Reinkommen“ (ganzes Stück, die Stimmen kommen
+// eine nach der anderen herein, @dd: „reinkommen“) oder „Alle zugleich“ (nur die Strecke, in der alle singen)
+function strophenWahlZeigen(bereiche, kanon) {
+    strophenBereiche = bereiche;
     const wahl = document.getElementById('stropheSelect');
     const n = strophenBereiche.length;
-    wahl.parentNode.hidden = n < 2;
+    const mindestens = kanon ? 1 : 2;
+    wahl.parentNode.hidden = n < mindestens;
+    wahl.setAttribute('aria-label', kanon ? 'Kanon' : 'Strophe');
     // Handy: kurz („Alle“, „Str. 2“), sonst ausgeschrieben
     const kurz = matchMedia('(max-width: 600px)').matches;
-    wahl.innerHTML = `<option value="0">${kurz ? 'Alle' : 'Alle Strophen'}</option>` +
+    wahl.innerHTML = kanon
+        ? `<option value="0">${kurz ? 'Rein' : 'Reinkommen'}</option><option value="1">${kurz ? 'Voll' : 'Alle zugleich'}</option>`
+        : `<option value="0">${kurz ? 'Alle' : 'Alle Strophen'}</option>` +
         strophenBereiche.map((_, i) => `<option value="${i + 1}">${kurz ? 'Str.' : 'Strophe'} ${i + 1}</option>`).join('');
     const gemerkt = +(strophenGemerkt()[lastLoadedFile] || 0);
-    strophe = gemerkt <= n && n >= 2 ? gemerkt : 0;
+    strophe = gemerkt <= n && n >= mindestens ? gemerkt : 0;
     wahl.value = String(strophe);
     wahl.classList.toggle('gewaehlt', strophe > 0);
     stropheAnwenden(false);

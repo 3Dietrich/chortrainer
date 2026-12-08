@@ -272,6 +272,15 @@
             </div>
         </div>
 
+        <!-- Kanons zusätzlich in der Liedliste (nur Chor-Login und nur, wenn es data-kanon-Lieder gibt;
+             trainer.js: kanonListeAnwenden, kanonsUmschalten) -->
+        <div class="set switches nur-zugang" hidden>
+            <div class="switch-row offline-row" id="kanonRow" onclick="kanonsUmschalten()">
+                <span class="sw-text">Kanons<small id="kanonInfo">Zusätzlich in der Liedliste zeigen.</small></span>
+                <button class="chip" id="kanonBtn" type="button">Zeigen</button>
+            </div>
+        </div>
+
         <!-- Homescreen: Anleitung je Gerät (trainer.js: homescreenZeigen) -->
         <div class="set switches">
             <div class="switch-row offline-row" id="homescreenRow" onclick="homescreenZeigen(false)">

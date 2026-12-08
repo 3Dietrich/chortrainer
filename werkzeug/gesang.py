@@ -663,6 +663,13 @@ def mp3(wav, ziel):
 def stimme_fuer(name):
     n = name.lower()
     mann = 'tenor' in n or 'bass' in n or 'bariton' in n or 'männer' in n
+    # Kanon (@dd 20261208): Einsätze abwechselnd Frau/Mann, damit man die Einsätze auseinanderhört;
+    # das Ostinato (tief) singt die Männerstimme
+    m = re.match(r'einsatz (\d+)$', n)
+    if m:
+        mann = int(m.group(1)) % 2 == 0
+    if n == 'ostinato':
+        mann = True
     if SPRACHE == 'en':
         return 'us3' if mann else 'us1'
     return 'de6' if mann else 'de5'
