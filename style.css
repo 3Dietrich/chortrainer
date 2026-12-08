@@ -1394,9 +1394,9 @@ body:not(.zugang) .nur-zugang { display: none; }
 #pegelAdmin .pa-speichern { background: var(--red); }
 #pegelAdmin .pa-stand { min-height: 1.4em; margin-top: 6px; color: var(--mute); font-size: 16px; text-align: right; }
 
-/* Liedliste fürs Handy (trainer.js liedListeHandy): eigene, schmale Liste statt der iOS-Auswahl */
-body.touch-liste #songSelect { pointer-events: none; }
-body.touch-liste .songwrap { cursor: pointer; }
+/* Liedliste (trainer.js liedListe): eigene Liste auf allen Geräten, Griff zum Ziehen, Ordner „weg“ */
+body.eigene-liste #songSelect { pointer-events: none; }
+body.eigene-liste .songwrap { cursor: pointer; }
 .liedliste-schleier {
     position: fixed;
     inset: 0;
@@ -1416,26 +1416,94 @@ body.touch-liste .songwrap { cursor: pointer; }
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.10);
     padding: 4px 0;
 }
+.liedliste.beim-ziehen { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .liedliste-zeile {
-    display: block;
-    width: 100%;
+    display: flex;
+    align-items: center;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    color: var(--on-ink);
+}
+.liedliste-zeile:first-child { border-top: none; }
+.liedliste-name {
+    flex: 1;
+    min-width: 0;
     text-align: left;
     background: none;
     border: none;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-    color: var(--on-ink);
+    color: inherit;
     font: inherit;
     font-size: 16px;
     line-height: 1.25;
-    padding: 7px 14px;
+    padding: 7px 14px 7px 4px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    cursor: pointer;
 }
-.liedliste-zeile:first-child { border-top: none; }
-.liedliste-zeile.aktiv { background: var(--red); font-weight: 700; }
-.liedliste-zeile.gesperrt { color: var(--mute); opacity: 0.7; }
-.liedliste-zeile:not(.gesperrt):not(.aktiv):active { background: rgba(255, 255, 255, 0.12); }
+/* Ohne Griff (gesperrt, Login, weg) gleich weit eingerückt wie mit */
+.liedliste-zeile:not(.beweglich) .liedliste-name { padding-left: 30px; }
+.liedliste-griff {
+    flex: 0 0 26px;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--mute);
+    cursor: grab;
+    touch-action: none;   /* Ziehen am Griff rollt nicht die Liste */
+}
+.liedliste-griff svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; }
+.liedliste-weg {
+    flex: 0 0 auto;
+    margin-right: 8px;
+    padding: 1px 6px;
+    border: none;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--mute);
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    cursor: pointer;
+}
+.liedliste-weg:hover, .liedliste-weg:focus-visible { background: rgba(255, 255, 255, 0.16); color: var(--on-ink); }
+/* Am Rechner erst beim Drüberfahren, am Handy immer (blass) */
+@media (hover: hover) {
+    .liedliste-zeile:not(:hover):not(:focus-within):not(.weg) .liedliste-weg { opacity: 0; }
+}
+.liedliste-zeile.aktiv { background: var(--red); }
+.liedliste-zeile.aktiv .liedliste-name { font-weight: 700; }
+.liedliste-zeile.aktiv .liedliste-griff, .liedliste-zeile.aktiv .liedliste-weg { color: rgba(255, 255, 255, 0.8); }
+.liedliste-zeile.gesperrt .liedliste-name { color: var(--mute); opacity: 0.7; cursor: default; }
+.liedliste-zeile:not(.gesperrt):not(.aktiv):not(.zieht) .liedliste-name:active { background: rgba(255, 255, 255, 0.12); }
+.liedliste-zeile.zieht { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.liedliste-zeile.weg .liedliste-name { color: var(--mute); }
+.liedliste-wegkopf {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    margin-top: 2px;
+    padding: 5px 14px 5px 8px;
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    background: none;
+    color: var(--mute);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.liedliste-wegkopf svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; transition: transform 0.15s; }
+.liedliste-wegkopf.auf svg { transform: rotate(90deg); }
+.liedliste-wegkopf small { padding: 0 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.10); font-size: 11px; }
+.liedliste-wegkopf:hover { color: var(--on-ink); }
+/* Am Rechner kompakt (SMART KOMPAKT) */
+@media (hover: hover) and (pointer: fine) {
+    .liedliste-name { font-size: 14px; padding: 4px 10px 4px 2px; }
+    .liedliste-griff { flex-basis: 22px; }
+    .liedliste-zeile:not(.beweglich) .liedliste-name { padding-left: 24px; }
+}
 
 /* Kanon-Markierungen (trainer.js kanonMarken): wo die anderen Einsätze gerade singen.
    Dünner Strich durch den Takt in der Farbe des Einsatzes, darüber die Nummer. */

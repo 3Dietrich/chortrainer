@@ -705,15 +705,15 @@ kanon_anzahl = 0                              # Einsätze des Kanons, den render
 
 
 def kanon_angabe(root):
-    """Kanon nur mit ausdrücklicher Angabe in der MusicXML (@dd 20261208, „Einsätze kann es viele geben“):
-    <identification><miscellaneous><miscellaneous-field name="kanon">4</…> = Zahl der Einsätze, sonst 0."""
-    for f in root.iter('miscellaneous-field'):
-        if f.get('name') == 'kanon':
-            try:
-                return int((f.text or '').strip())
-            except ValueError:
-                return 0
-    return 0
+    """Kanon (@dd 20261208): oben auf dem Blatt steht „Kanon“ (Titel, Untertitel oder Kopf-Feld) und die
+    Stimmen heißen „Einsatz 1“ … „Einsatz n“. Ergebnis: Zahl der Einsätze, sonst 0."""
+    kopf = [e.text or '' for tag in ('work-title', 'movement-title', 'credit-words') for e in root.iter(tag)]
+    kopf += [(f.get('name') or '') + ' ' + (f.text or '') for f in root.iter('miscellaneous-field')]
+    if not re.search(r'\bkanon\b', ' '.join(kopf), re.I):
+        return 0
+    n = sum(1 for p in root.iter('part-name')
+            if re.match(r'Einsatz\s+\d+$', (p.text or '').replace('\xa0', ' ').strip()))
+    return n if n > 1 else 0
 
 
 def phrasen_ausgleich(y, sr, fenster=2.5, grenze_db=6.0):

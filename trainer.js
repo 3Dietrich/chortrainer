@@ -3259,6 +3259,7 @@ function kanonListeAnwenden() {
     if (knopf) knopf.textContent = an ? 'Ausblenden' : 'Zeigen';
     const info = document.getElementById('kanonInfo');
     if (info) info.textContent = an ? 'Stehen unten in der Liedliste.' : 'Zusätzlich in der Liedliste zeigen.';
+    listeAnwenden();
 }
 
 function zugangAnwenden() {
@@ -3271,6 +3272,7 @@ function zugangAnwenden() {
         // Nur Kanons: alle anderen Lieder verschwinden ganz (auch die freien); unten der Weg zu allen Liedern
         Array.from(select.options).forEach(o => { if (o.dataset.kanon === undefined) o.remove(); });
         select.add(new Option('🔑 Alle Lieder: Chor-Login', LOGIN_WERT));
+        listeAnwenden();
         if (!select.selectedOptions[0] || select.value === LOGIN_WERT) select.selectedIndex = 0;
         return;
     }
@@ -3286,6 +3288,7 @@ function zugangAnwenden() {
     });
     select.add(new Option('🔑 Alle Lieder: Chor-Login', LOGIN_WERT));
     if (KANON_OPTIONEN.length) select.add(new Option('🔑 Kanon-Login', KANON_LOGIN_WERT));
+    listeAnwenden();
     // Gespeicherter oder per Link gewählter Song gesperrt: ersten freien nehmen
     if (!select.selectedOptions[0] || select.selectedOptions[0].disabled) {
         select.value = select.querySelector('option[data-frei]').value;
@@ -3328,7 +3331,7 @@ async function offlineLieder() {
     const mitGesang = document.getElementById('soundSelect').value === 'gesang';
     const lieder = [];
     for (const o of document.getElementById('songSelect').options) {
-        if (!o.value.endsWith('.musicxml') || o.disabled) continue;
+        if (!o.value.endsWith('.musicxml') || o.disabled || o.hidden) continue;   // hidden = Ordner „weg“
         const dateien = [o.value, o.dataset.mp3, hatZugang && o.dataset.neu].filter(Boolean);
         const ordner = gesangOrdner(o);
         if (mitGesang && ordner) {
@@ -3457,7 +3460,7 @@ async function offlineEinrichten() {
    Im Knopfbild steht {svg:Wahl} für das echte Symbol aus dem Knopf. */
 const HILFE = [
     ['Lied hören', '.songwrap', '<span class="k">Lied ⌄</span>',
-        'Lied auswählen: antippen und das Lied aus der Liste wählen.' + (MIT_LOGIN ? ' Lieder mit Schloss gibt es nach dem Chor-Login.' : '')],
+        'Lied auswählen: antippen und das Lied aus der Liste wählen. Mit dem Griff links verschiebst du ein Lied in der Liste, „weg“ legt es in den Ordner „weg“ unten (nur auf diesem Gerät, „zurück“ holt es wieder).' + (MIT_LOGIN ? ' Lieder mit Schloss gibt es nach dem Chor-Login.' : '')],
     ['Lied hören', '#playBtn, #sheetPlay, .fs-float .play', '<span class="k rund hell">{svg:#playBtn .i-play}</span>',
         'Abspielen und Anhalten. Am Rechner geht das auch mit der Leertaste.'],
     ['Lied hören', '.neu-marke', '<span class="k"><span class="neu-marke-bild">neu</span></span>',
@@ -4385,12 +4388,14 @@ function kanonNormalDb() {
     updateBgDisplay();
 }
 
-// Kanon nur mit ausdrücklicher Angabe in der MusicXML (@dd 20261208): im Kopf
-// <miscellaneous-field name="kanon">4</miscellaneous-field> = Zahl der Einsätze. Die Stimmen heißen dann
-// „Einsatz 1“ … „Einsatz n“ (+ „Ostinato“); Stimmennamen allein machen kein Lied zum Kanon.
+// Kanon (@dd 20261208): oben auf dem Blatt steht „Kanon“ (Titel oder Untertitel, in MuseScore einfach
+// den Untertitel „Kanon“ setzen) und die Stimmen heißen „Einsatz 1“ … „Einsatz n“ (+ „Ostinato“).
+// Ergebnis: Zahl der Einsätze, sonst 0. Stimmennamen allein machen kein Lied zum Kanon.
 function kanonAngabe() {
-    const m = gesangPartitur.match(/<miscellaneous-field\s+name="kanon"\s*>\s*(\d+)\s*</);
-    return m ? +m[1] : 0;
+    const kopf = gesangPartitur.split('<part-list')[0];
+    if (!/(^|[^a-zäöüß])kanon([^a-zäöüß]|$)/i.test(kopf)) return 0;
+    const n = (gesangPartitur.match(/<part-name[^>]*>\s*Einsatz[\s\u00a0]+\d+\s*</g) || []).length;
+    return n > 1 ? n : 0;
 }
 
 function kanonErmitteln() {
@@ -4714,64 +4719,265 @@ function blitz(el) {
     el.addEventListener('contextmenu', e => e.preventDefault());
 })();
 
-/* Liedliste fürs Handy (@dd 20261208): Die eingebaute iOS-Auswahl ist bei vielen Liedern sehr lang,
-   und beim Scrollen wählt man leicht aus Versehen ein Lied. Auf Touch-Geräten öffnet ein Tipp aufs
-   Lied darum eine eigene, schmale Liste. Gewählt wird nur mit "click": den schickt der Browser nach
-   einem Wischen nicht, Scrollen wählt also nie etwas aus. Das <select> bleibt die Datenquelle
-   (Zugang, Kanons, gesperrte Lieder kommen von dort). Am Rechner bleibt die normale Auswahl. */
-(function liedListeHandy() {
-    if (!matchMedia('(hover: none) and (pointer: coarse)').matches) return;
+/* Liedliste (@dd 20261208): eigene Liste auf allen Geräten statt der eingebauten Auswahl.
+   Handy: die iOS-Auswahl ist bei vielen Liedern sehr lang, und beim Scrollen wählt man leicht aus Versehen.
+   Gewählt wird darum nur mit "click" (den schickt der Browser nach einem Wischen nicht).
+   Je Gerät gemerkt (localStorage chorTrainerListe): die Reihenfolge (Griff links ziehen, Tastatur Alt+↑/↓) und der
+   Ordner „weg“ für Lieder, die man gerade nicht braucht (Knopf „weg“, zurück mit „zurück“). „weg“ steht
+   zugeklappt unten in der Liste; diese Lieder lädt der Trainer auch nicht für offline vor.
+   Das <select> bleibt die Datenquelle (Zugang, Kanons, gesperrte Lieder kommen von dort). */
+
+function listeLaden() {
+    try {
+        const v = JSON.parse(localStorage.getItem('chorTrainerListe'));
+        if (v && typeof v === 'object') return { reihe: v.reihe || [], weg: v.weg || [], auf: !!v.auf };
+    } catch (e) {}
+    return { reihe: [], weg: [], auf: false };
+}
+function listeSpeichern(l) { try { localStorage.setItem('chorTrainerListe', JSON.stringify(l)); } catch (e) {} }
+function istLiedOption(o) { return o.value.endsWith('.musicxml') && !o.disabled; }
+
+// Reihenfolge und „weg“ aufs <select> anwenden (nach Zugang und Kanons, die Einträge hinzufügen und entfernen).
+// Lieder, die noch nie verschoben wurden (neu dazugekommen), stehen oben.
+function listeAnwenden() {
+    const select = document.getElementById('songSelect');
+    if (!select) return;
+    const l = listeLaden();
+    const lieder = Array.from(select.options).filter(istLiedOption);
+    if (!lieder.length) return;
+    const platz = w => l.reihe.indexOf(w);
+    const sortiert = lieder.map((o, i) => [o, i])
+        .sort((a, b) => (platz(a[0].value) - platz(b[0].value)) || (a[1] - b[1])).map(x => x[0]);
+    const gewaehlt = select.value;
+    const start = Array.from(select.options).indexOf(lieder[0]);
+    lieder.forEach(o => o.remove());
+    sortiert.forEach((o, k) => select.add(o, start + k));
+    select.value = gewaehlt;
+    lieder.forEach(o => {
+        o.hidden = l.weg.includes(o.value);
+        if (o.hidden) o.dataset.weg = ''; else delete o.dataset.weg;
+    });
+}
+
+(function liedListe() {
     const select = document.getElementById('songSelect');
     const wrap = select?.closest('.songwrap');
     if (!wrap) return;
-    document.body.classList.add('touch-liste');
-    let schleier = null;
-    function zu() {
+    const touch = matchMedia('(hover: none) and (pointer: coarse)').matches;
+    document.body.classList.add('eigene-liste');
+    if (touch) document.body.classList.add('touch-liste');
+    let schleier = null, liste = null;
+    function zu(zurueck) {
         if (!schleier) return;
         schleier.remove();
-        schleier = null;
+        schleier = liste = null;
         document.removeEventListener('keydown', taste, true);
+        if (zurueck) select.focus();
     }
-    // Esc schließt die Liste, bevor andere Esc-Handler greifen
-    function taste(e) {
-        if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); zu(); }
+    // Sichtbare Reihenfolge, dazu (dahinter) gemerkte Lieder, die gerade nicht in der Liste stehen
+    function reiheMerken(sichtbar) {
+        const l = listeLaden();
+        l.reihe = [...sichtbar, ...l.reihe.filter(w => !sichtbar.includes(w))];
+        listeSpeichern(l);
+        listeAnwenden();
     }
-    function auf() {
-        if (schleier) return zu();
-        schleier = document.createElement('div');
-        schleier.className = 'liedliste-schleier';
-        const liste = document.createElement('div');
-        liste.className = 'liedliste';
-        liste.setAttribute('role', 'listbox');
-        liste.setAttribute('aria-label', 'Lied wählen');
-        // Unter der Leiste, so hoch wie Platz ist
-        const oben = Math.round(wrap.getBoundingClientRect().bottom + 4);
-        liste.style.top = oben + 'px';
-        liste.style.maxHeight = `calc(100dvh - ${oben + 12}px - var(--safe-b))`;
+    const reiheAusListe = () =>
+        Array.from(liste.querySelectorAll('.liedliste-zeile.beweglich:not(.weg)'), z => z.dataset.wert);
+    const fokusAuf = (wert, teil = '.liedliste-name') =>
+        liste?.querySelector(`.liedliste-zeile[data-wert="${CSS.escape(wert)}"] ${teil}`)?.focus({ preventScroll: true });
+
+    function fuellen() {
+        const l = listeLaden();
+        const oben = liste.scrollTop;
+        liste.textContent = '';
         let aktiv = null;
+        const wegZeilen = [];
         for (const o of select.options) {
+            const lied = istLiedOption(o);
+            const weg = lied && o.hidden;
+            const z = document.createElement('div');
+            z.className = 'liedliste-zeile';
+            z.dataset.wert = o.value;
+            if (lied && !weg) {
+                z.classList.add('beweglich');
+                const g = document.createElement('span');
+                g.className = 'liedliste-griff';
+                g.title = 'Ziehen: Reihenfolge ändern (Tastatur: Alt+↑/↓)';
+                g.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg>';
+                g.addEventListener('pointerdown', ziehen);
+                z.appendChild(g);
+            }
             const b = document.createElement('button');
             b.type = 'button';
-            b.className = 'liedliste-zeile';
+            b.className = 'liedliste-name';
             b.textContent = o.text;
             b.setAttribute('role', 'option');
-            if (o.disabled) { b.disabled = true; b.classList.add('gesperrt'); }
-            if (o.selected) { b.classList.add('aktiv'); b.setAttribute('aria-selected', 'true'); aktiv = b; }
+            if (o.disabled) { b.disabled = true; z.classList.add('gesperrt'); }
+            if (o.selected) { z.classList.add('aktiv'); b.setAttribute('aria-selected', 'true'); aktiv = z; }
             b.addEventListener('click', () => {
-                zu();
+                zu(!touch);
                 if (o.disabled || o.selected) return;
                 select.value = o.value;
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             });
-            liste.appendChild(b);
+            z.appendChild(b);
+            if (lied) {
+                const w = document.createElement('button');
+                w.type = 'button';
+                w.className = 'liedliste-weg';
+                w.textContent = weg ? 'zurück' : 'weg';
+                w.title = weg ? 'Zurück in die Liste' : 'In den Ordner „weg“ (nur auf diesem Gerät)';
+                w.addEventListener('click', e => {
+                    e.stopPropagation();
+                    const l2 = listeLaden();
+                    l2.weg = weg ? l2.weg.filter(v => v !== o.value) : [...l2.weg, o.value];
+                    listeSpeichern(l2);
+                    listeAnwenden();
+                    fuellen();
+                    fokusAuf(o.value, '.liedliste-weg');
+                });
+                z.appendChild(w);
+            }
+            if (weg) { z.classList.add('weg'); wegZeilen.push(z); } else liste.appendChild(z);
+        }
+        if (wegZeilen.length) {
+            const kopf = document.createElement('button');
+            kopf.type = 'button';
+            kopf.className = 'liedliste-wegkopf' + (l.auf ? ' auf' : '');
+            kopf.setAttribute('aria-expanded', String(l.auf));
+            kopf.title = 'Lieder, die du weggelegt hast (nur auf diesem Gerät)';
+            kopf.innerHTML = `<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>weg <small>${wegZeilen.length}</small>`;
+            kopf.addEventListener('click', () => {
+                const l2 = listeLaden();
+                l2.auf = !l2.auf;
+                listeSpeichern(l2);
+                fuellen();
+                liste.querySelector('.liedliste-wegkopf')?.focus({ preventScroll: true });
+                if (l2.auf) liste.lastElementChild.scrollIntoView({ block: 'nearest' });
+            });
+            liste.appendChild(kopf);
+            if (l.auf) wegZeilen.forEach(z => liste.appendChild(z));
+        }
+        liste.scrollTop = oben;
+        return aktiv;
+    }
+
+    // Ziehen am Griff: die Zeile wandert sofort mit. Der Zeiger hängt an der Liste (die Zeile selbst
+    // wird im Dokument umgesteckt und verlöre ihn). Jedes Ziehen endet sicher: loslassen, abbrechen,
+    // Zeiger verloren oder Fenster verlassen.
+    function ziehen(e) {
+        if (e.button > 0 || !liste) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const zeile = e.currentTarget.parentNode;
+        const kasten = liste;
+        try { kasten.setPointerCapture(e.pointerId); } catch (_) {}
+        zeile.classList.add('zieht');
+        kasten.classList.add('beim-ziehen');
+        let y = e.clientY, fertig = false;
+        function platzieren() {
+            const andere = Array.from(kasten.querySelectorAll('.liedliste-zeile.beweglich:not(.weg)')).filter(z => z !== zeile);
+            const vor = andere.find(z => { const r = z.getBoundingClientRect(); return y < r.top + r.height / 2; });
+            if (vor) { if (zeile.nextElementSibling !== vor) kasten.insertBefore(zeile, vor); }
+            else if (andere.length && andere[andere.length - 1].nextElementSibling !== zeile) andere[andere.length - 1].after(zeile);
+        }
+        // Am Rand der Liste weiterrollen
+        const rollen = setInterval(() => {
+            const r = kasten.getBoundingClientRect();
+            if (y < r.top + 28) kasten.scrollTop -= 8;
+            else if (y > r.bottom - 28) kasten.scrollTop += 8;
+            else return;
+            platzieren();
+        }, 30);
+        const bewegen = ev => { y = ev.clientY; platzieren(); };
+        const enden = ['pointerup', 'pointercancel', 'lostpointercapture'];
+        function ende() {
+            if (fertig) return;
+            fertig = true;
+            clearInterval(rollen);
+            kasten.removeEventListener('pointermove', bewegen);
+            enden.forEach(t => kasten.removeEventListener(t, ende));
+            window.removeEventListener('blur', ende);
+            zeile.classList.remove('zieht');
+            kasten.classList.remove('beim-ziehen');
+            if (kasten === liste) reiheMerken(reiheAusListe());
+        }
+        kasten.addEventListener('pointermove', bewegen);
+        enden.forEach(t => kasten.addEventListener(t, ende));
+        window.addEventListener('blur', ende);
+    }
+
+    // Tastatur: ↑/↓ wandern, Alt+↑/↓ verschiebt das Lied, Tab bleibt in der Liste, Esc schließt
+    function verschieben(wert, schritt) {
+        const reihe = reiheAusListe();
+        const i = reihe.indexOf(wert), j = i + schritt;
+        if (i < 0 || j < 0 || j >= reihe.length) return;
+        [reihe[i], reihe[j]] = [reihe[j], reihe[i]];
+        reiheMerken(reihe);
+        fuellen();
+        fokusAuf(wert);
+        document.activeElement?.scrollIntoView({ block: 'nearest' });
+    }
+    function taste(e) {
+        if (!liste) return;
+        if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); zu(true); return; }
+        const hier = document.activeElement;
+        const drin = liste.contains(hier);
+        if (e.key === ' ' || e.key === 'Enter') { if (drin) e.stopPropagation(); return; }   // nicht Play/Pause
+        if (e.key === 'Tab') {
+            const alle = Array.from(liste.querySelectorAll('button:not(:disabled)'));
+            if (!alle.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const i = alle.indexOf(hier);
+            alle[(i < 0 ? 0 : i + (e.shiftKey ? alle.length - 1 : 1)) % alle.length].focus();
+            return;
+        }
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.stopPropagation();
+        e.preventDefault();
+        const schritt = e.key === 'ArrowDown' ? 1 : -1;
+        if (e.altKey && hier?.classList.contains('liedliste-name')) return verschieben(hier.parentNode.dataset.wert, schritt);
+        const knoepfe = Array.from(liste.querySelectorAll('.liedliste-name:not(:disabled), .liedliste-wegkopf'));
+        const i = knoepfe.indexOf(hier);
+        const ziel = knoepfe[i < 0 ? 0 : Math.max(0, Math.min(knoepfe.length - 1, i + schritt))];
+        ziel?.focus({ preventScroll: true });
+        ziel?.scrollIntoView({ block: 'nearest' });
+    }
+
+    function auf(perTaste) {
+        if (schleier) return zu();
+        schleier = document.createElement('div');
+        schleier.className = 'liedliste-schleier';
+        liste = document.createElement('div');
+        liste.className = 'liedliste';
+        liste.setAttribute('role', 'listbox');
+        liste.setAttribute('aria-label', 'Lied wählen');
+        // Unter der Leiste, so hoch wie Platz ist; am Rechner unter dem Liedfeld
+        const r = wrap.getBoundingClientRect();
+        const oben = Math.round(r.bottom + 4);
+        liste.style.top = oben + 'px';
+        liste.style.maxHeight = `calc(100dvh - ${oben + 12}px - var(--safe-b, 0px))`;
+        if (!touch) {
+            const breite = Math.min(420, innerWidth - 16);
+            liste.style.left = Math.max(8, Math.min(r.left, innerWidth - breite - 8)) + 'px';
+            liste.style.right = 'auto';
+            liste.style.width = breite + 'px';
         }
         schleier.appendChild(liste);
         // Tipp neben die Liste schließt sie
         schleier.addEventListener('click', e => { if (e.target === schleier) zu(); });
         document.body.appendChild(schleier);
         document.addEventListener('keydown', taste, true);
+        const aktiv = fuellen();
         // Aktuelles Lied sichtbar, ohne die Seite zu verschieben
         if (aktiv) liste.scrollTop = aktiv.offsetTop - liste.clientHeight / 2 + aktiv.offsetHeight / 2;
+        if (perTaste) (aktiv?.querySelector('.liedliste-name') || liste.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
     }
     wrap.addEventListener('click', e => { e.preventDefault(); auf(); });
+    // Tastatur am Liedfeld öffnet die eigene Liste statt der eingebauten
+    select.addEventListener('keydown', e => {
+        if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); auf(true); }
+    });
+    select.addEventListener('mousedown', e => e.preventDefault());
 })();
