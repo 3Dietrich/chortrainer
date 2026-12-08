@@ -2638,7 +2638,11 @@ function noteSpielen(note) {
     audioBereit();
     document.getElementById('hpAudio').pause();
     api.changeTrackVolume([note.beat.voice.bar.staff.track], 1);
-    api.playNote(note);
+    // Die Transposition (Regler „Tonhöhe“) rechnet der Synthesizer je Kanal schon dazu. alphaTabs
+    // playNote nähme sie zusätzlich in den Ton auf (doppelt so weit verschoben): beim Erzeugen kurz 0
+    const st = note.beat.voice.bar.staff, tp = st.transpositionPitch;
+    st.transpositionPitch = 0;
+    try { api.playNote(note); } finally { st.transpositionPitch = tp; }
     clearTimeout(noteZeit);
     noteZeit = setTimeout(() => { if (api.playerState !== 1) updateTrackVolumes(); }, 4000);
 }
@@ -4424,7 +4428,7 @@ function kanonErmitteln() {
     kanonLoop = st.loop !== false;
     // „Andere Stimmen“ je Kanon eigen, Vorgabe alle gleich laut; der Wert der übrigen Lieder bleibt gemerkt
     if (normalDb === null) normalDb = currentDb;
-    currentDb = st.db !== undefined ? st.db : MAX_DB;
+    currentDb = st.db !== undefined ? st.db : KANON_DB;
     updateBgDisplay();
     if (!activeTracks.size) [...einsaetze.map(e => e.index), ...ostinato].forEach(i => activeTracks.add(i));
     activeTracks.add(einsaetze[0].index);
@@ -4447,6 +4451,8 @@ function kanonFaktor(i) {
     if (!e) return bgAmplitude() * OSTINATO_PEGEL;
     return bgAmplitude();
 }
+// „Andere Stimmen“ im Kanon: Vorgabe −10 dB, etwa 33 % (@dd 20261208); je Kanon gemerkter Wert geht vor
+const KANON_DB = -10;
 // Ostinato leiser als die Einsätze (@dd 20261208: „das Ostinato leiser“), etwa −4,4 dB
 const OSTINATO_PEGEL = 0.6;
 
