@@ -1293,6 +1293,12 @@ body:not(.zugang) .nur-zugang { display: none; }
 #rueckmeldung canvas { max-width: 100%; max-height: 52vh; border: 1px solid #cfccc4; border-radius: 8px; touch-action: none; cursor: crosshair; background: #fff; }
 #rueckmeldung .rm-warten { padding: 30px 0; text-align: center; color: #57554f; }
 #rueckmeldung .hm-knoepfe { margin-top: 10px; }
+/* Gerät: kleine graue Zeile unter dem Namen, ✕ nimmt es raus, ↶ holt es zurück */
+#rueckmeldung .rm-geraet { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 14px; color: #57554f; }
+#rueckmeldung .rm-geraet.aus .rm-geraet-text { font-style: italic; color: #8a877f; }
+#rueckmeldung .rm-geraet-x { position: relative; flex: none; width: 24px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid #cfccc4;
+    background: #efede7; color: #57554f; font-size: 12px; line-height: 1; cursor: pointer; }
+#rueckmeldung .rm-geraet-x::before { content: ""; position: absolute; inset: -8px; }   /* größere Trefferfläche */
 #rueckmeldung .hm-knoepfe button, #rmVorab .hm-knoepfe button { padding: 10px 16px; font-size: 16px; }
 #rueckmeldung .rm-senden, #rmVorab .rm-los { flex: 1; }
 #rueckmeldung .rm-status { margin-top: 8px; font-weight: 600; min-height: 1.4em; }

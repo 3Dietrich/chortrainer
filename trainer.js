@@ -3625,7 +3625,7 @@ async function rueckmeldungStarten() {
         <ol>
             <li>Foto der <b>jetzigen Notenansicht</b></li>
             <li>Rot markieren, was gemeint ist, Persönliches schwärzen</li>
-            <li>Ein paar Worte dazu. Dein Name freut mich, alle haben denselben Zugang (muss aber nicht).</li>
+            <li>Ein paar Worte dazu. Schreib gern deinen Namen dazu, sonst weiß ich nicht, von wem es kommt (muss aber nicht).</li>
         </ol>
         <p class="rm-klein">Ansicht passt noch nicht? Zurück, Noten einstellen, dann wieder hier.</p>
         <div class="hm-knoepfe">
@@ -3665,6 +3665,8 @@ async function rueckmeldungOeffnen() {
         <div class="rm-bild"><div class="rm-warten">Foto wird gemacht …</div></div>
         <textarea id="rmText" maxlength="3000" aria-label="Nachricht" placeholder="Was wünschst du dir, was klemmt?"></textarea>
         <input type="text" id="rmName" maxlength="100" autocomplete="name" aria-label="Name" placeholder="Dein Name (freiwillig)">
+        <!-- Gerät: automatisch ausgefüllt, mit ✕ weg (dann gehen Gerät und Bildschirmgröße nicht mit) -->
+        <div class="rm-geraet"><span class="rm-geraet-text"></span><button type="button" class="rm-geraet-x"></button></div>
         <div class="hm-knoepfe">
             <button type="button" class="rm-abbrechen">Zurück</button>
             <button type="button" class="hm-fertig rm-senden">Senden</button>
@@ -3673,6 +3675,9 @@ async function rueckmeldungOeffnen() {
     </div>`;
     document.documentElement.appendChild(seite);
     seite.querySelector('.rm-abbrechen').onclick = rueckmeldungEnde;
+    rmGeraetMit = true;
+    rmGeraetZeigen();
+    seite.querySelector('.rm-geraet-x').onclick = () => { rmGeraetMit = !rmGeraetMit; rmGeraetZeigen(); };
     // ↶ nimmt den letzten Strich bzw. das letzte Rechteck weg, ✕ alle
     seite.querySelector('.rm-zurueck').onclick = () => { rmAktionen.pop(); rmZeichnen(); };
     seite.querySelector('.rm-loeschen').onclick = () => { rmAktionen = []; rmZeichnen(); };
@@ -3708,6 +3713,29 @@ async function rueckmeldungOeffnen() {
     }
     // Nur mit Maus/Tastatur gleich ins Textfeld: am Handy würde die Tastatur das Bild verdecken
     if (matchMedia('(pointer: fine)').matches) seite.querySelector('#rmText').focus();
+}
+
+// Gerät lesbar für die Zeile im Editor: „iPhone · Safari · 320 × 568“. Mitgeschickt wird die
+// volle Kennung (hilft bei Fehlern), solange die Zeile nicht weggetippt ist.
+let rmGeraetMit = true;
+function rmGeraetLesbar() {
+    const ua = navigator.userAgent;
+    const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const geraet = /iPhone/.test(ua) ? 'iPhone' : ipad ? 'iPad' : /Android/.test(ua) ? 'Android'
+        : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Gerät';
+    const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome'
+        : /Safari/.test(ua) ? 'Safari' : '';
+    return [geraet, browser, innerWidth + ' × ' + innerHeight].filter(Boolean).join(' · ');
+}
+function rmGeraetZeigen() {
+    const z = document.querySelector('#rueckmeldung .rm-geraet');
+    if (!z) return;
+    z.classList.toggle('aus', !rmGeraetMit);
+    z.querySelector('.rm-geraet-text').textContent = rmGeraetMit ? rmGeraetLesbar() : 'Gerät wird nicht mitgeschickt';
+    const x = z.querySelector('.rm-geraet-x');
+    x.textContent = rmGeraetMit ? '✕' : '↶';
+    x.title = rmGeraetMit ? 'Gerät nicht mitschicken' : 'Gerät doch mitschicken';
+    x.setAttribute('aria-label', x.title);
 }
 
 function rmWerkzeugWaehlen(w) {
@@ -3801,8 +3829,8 @@ async function rueckmeldungSenden() {
         bild: mitBild ? leinwand.toDataURL('image/jpeg', 0.8) : '',
         lied: sel.selectedOptions[0] ? sel.selectedOptions[0].text : '',
         version: meta ? meta.content : '',
-        geraet: navigator.userAgent,
-        groesse: innerWidth + '×' + innerHeight
+        geraet: rmGeraetMit ? navigator.userAgent : '',
+        groesse: rmGeraetMit ? innerWidth + '×' + innerHeight : ''
     };
     knopf.disabled = true;
     status.className = 'rm-status';
