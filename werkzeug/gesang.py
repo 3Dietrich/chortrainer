@@ -508,18 +508,23 @@ def pho_bauen(silben, vorlauf):
 
 # ---------------------------------------------------------------- Klang
 
-def lautstaerke_vibrato(x, sr, zeilen):
+def lautstaerke_vibrato(x, sr, zeilen, kons=1.0):
     g = np.ones(len(x))
     pos = 0.0
     for z in zeilen:
         t = z.split()
         d = float(t[1]) / 1000
+        if kons != 1.0 and t[0] not in VOKALE and t[0] != '_':
+            g[int(pos * sr):min(len(x), int((pos + d) * sr))] = kons   # Konsonanten leiser (weich gemacht unten)
         if len(t) > 4:   # gehaltene Töne tragen eine Tonkurve
             i0, i1 = int(pos * sr), min(len(x), int((pos + d) * sr))
             tt = np.arange(i1 - i0) / sr
             tiefe = np.clip((tt - VIB_EIN) / VIB_RAMPE, 0, 1) * np.clip((d - tt) / 0.08, 0, 1)
             g[i0:i1] = 1 + VIB_AM * tiefe * np.sin(2 * np.pi * VIB_HZ * (pos + tt))
         pos += d
+    if kons != 1.0:
+        k = max(1, int(0.01 * sr))
+        g = np.convolve(g, np.ones(k) / k, 'same')
     if SPRACHE == 'en':
         f, knall = plosive_formen(x, sr, zeilen)
         return x * g * f + knall
@@ -660,6 +665,23 @@ def mp3(wav, ziel):
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', wav, '-ac', '1', '-b:a', f'{MP3_KBPS}k', ziel], check=True)
 
 
+# Männer im Kanon (@dd 20261208, Hörproben): eine Oktave tiefer, zwei verschiedene Stimmen im Wechsel.
+# (Stimme, Oktave, Konsonanten-Faktor, Kehlkopf s: Klangfarbe um s verschoben, Tonhöhe bleibt; s > 1 heller)
+KANON_MAENNER = [('de2', -1, 0.8, 1.0), ('de6', -1, 1.0, 2 ** (3 / 12))]
+
+
+def klang_fuer(name):
+    """{'db', 'okt', 'kons', 's'} einer Spur: Stimme und wie sie singt."""
+    m = re.match(r'einsatz (\d+)$', name.lower())
+    if m and SPRACHE == 'de' and int(m.group(1)) % 2 == 0:
+        db, okt, kons, s = KANON_MAENNER[(int(m.group(1)) // 2 - 1) % len(KANON_MAENNER)]
+        return {'db': db, 'okt': okt, 'kons': kons, 's': s}
+    if name.lower() == 'ostinato' and SPRACHE == 'de':   # notiert in Frauenlage, gesungen von Männern
+        db, okt, kons, s_ = KANON_MAENNER[-1]
+        return {'db': db, 'okt': okt, 'kons': kons, 's': s_}
+    return {'db': stimme_fuer(name), 'okt': 0, 'kons': 1.0, 's': 1.0}
+
+
 def stimme_fuer(name):
     n = name.lower()
     mann = 'tenor' in n or 'bass' in n or 'bariton' in n or 'männer' in n
@@ -744,7 +766,8 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
                 continue
             info['stimmen'][name] = 'vokalise'
         silben_laute(silben)
-        db = stimme_fuer(name)
+        klang = klang_fuer(name)
+        db = klang['db']
         for tempo in TEMPI:
             f = tempo / 100
             # Langsamer singen statt dehnen: Notenzeiten strecken, Konsonanten bleiben natürlich
@@ -755,11 +778,16 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
             roh = os.path.join(tmp, f'{name}_{tempo}_roh.wav')
             with open(pho, 'w') as fh:
                 fh.write('\n'.join(zeilen) + '\n')
-            r = subprocess.run([MBROLA, '-e', os.path.join(STIMMEN_DB, db), pho, roh], capture_output=True, text=True)
+            # Oktave und Kehlkopf: MBROLA singt die Tonhöhe selbst (-f), Kehlkopf s: höher singen um 1/s, länger um s,
+            # dann mit Abtastrate·s lesen: Tonhöhe und Dauer wie notiert, nur die Klangfarbe wandert um s
+            fs, ts = 2.0 ** klang['okt'] / klang['s'], klang['s']
+            extra = (['-f', f'{fs:.5f}'] if abs(fs - 1) > 1e-6 else []) + (['-t', f'{ts:.5f}'] if abs(ts - 1) > 1e-6 else [])
+            r = subprocess.run([MBROLA, '-e', *extra, os.path.join(STIMMEN_DB, db), pho, roh], capture_output=True, text=True)
             if r.returncode:
                 sys.exit(f'{name_lied}/{name}: mbrola: {r.stderr.strip()}')
             x, sr = sf.read(roh)
-            x = auf_sr(lautstaerke_vibrato(x, sr, zeilen), sr)
+            sr = int(round(sr * klang['s']))
+            x = auf_sr(lautstaerke_vibrato(x, sr, zeilen, klang['kons']), sr)
             y = hall(x, SR)
             # Gleich laut nach Lautheit (RMS der klingenden Stellen), nicht nach Spitze:
             # Frauen- und Männerstimme, Summen und Text passen so zueinander. Die Stimmen
