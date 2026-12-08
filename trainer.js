@@ -3371,8 +3371,8 @@ const HILFE = [
         'Offline: speichert alle Lieder auf dem Gerät. Steht dort „Netz kann aus“, läuft der Trainer auch ohne Internet.'],
     ['Einstellungen (Zahnrad)', '#homescreenRow', '<span class="k hell">Auf den Startbildschirm</span>',
         'Auf den Startbildschirm (iPhone: Home-Bildschirm, Rechner: Lesezeichen): zeigt, wie man den Trainer dort ablegt. Dann ist er mit einem Tipp da, wie eine App, und man muss ihn nicht mehr suchen.'],
-    ['Einstellungen (Zahnrad)', '#feedbackRow', '<span class="k hell">Rückmeldung</span>',
-        'Rückmeldung: schickt eine Nachricht mit Bildschirmfoto an den Trainer-Betreuer. Im Bild kann man rot markieren, was gemeint ist, und Persönliches schwärzen. Nur mit Chor-Login.']
+    ['Einstellungen (Zahnrad)', '#feedbackRow', '<span class="k hell">Rückmelden</span>',
+        'Rückmelden: Wünsche oder Fehler an den Trainer-Betreuer schicken, mit einem Foto der jetzigen Notenansicht. Im Bild rot markieren, was gemeint ist, Persönliches schwärzen. Name freiwillig. Nur mit Chor-Login.']
 ];
 HILFE.push(['Kopfzeile', '.strophewrap', '<span class="k">Alle Strophen</span><span class="k hell">Strophe 2</span>',
     'Strophe: bei Liedern mit mehreren Strophen spielt „Strophe 2“ nur diesen Durchgang, von der Strophe bis zum Ende ihres Refrains (die letzte bis zum Schluss). Mit Loop wird nur sie wiederholt. Ein markierter Bereich gilt vor der Strophe. „Alle Strophen“ spielt das ganze Lied.']);
@@ -3552,6 +3552,7 @@ function soGehtsZeigen() {
 
 document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
+    if (document.getElementById('rmVorab')) { rmVorabEnde(); return; }
     if (document.getElementById('rueckmeldung')) { rueckmeldungEnde(); return; }
     const s = document.getElementById('sogehts');
     if (s) s.remove(); else hilfeEnde();
@@ -3607,39 +3608,72 @@ async function rmFotografieren() {
     }
 }
 
+// Zwischenfenster: sagt kurz, was kommt. „Zurück“ = zur Notenansicht (Noten einstellen oder
+// gehen), „Rückmelden“ = jetzige Ansicht fotografieren und den Editor öffnen. Hängt wie der
+// Editor nicht im body, ist also nie im Foto.
 async function rueckmeldungStarten() {
-    if (!hatZugang || document.getElementById('rueckmeldung')) return;
+    if (!hatZugang || document.getElementById('rueckmeldung') || document.getElementById('rmVorab')) return;
     toggleSheet(false);
     hilfeEnde();
-    await new Promise(r => setTimeout(r, 350));   // Blatt ist weggeglitten
+    const karte = document.createElement('div');
+    karte.id = 'rmVorab';
+    karte.setAttribute('role', 'dialog');
+    karte.setAttribute('aria-modal', 'true');
+    karte.innerHTML = `<div class="rm-karte">
+        <h2>Rückmelden</h2>
+        <p>Hilf dir und mir, den Flow zu steigern: Wünsche oder Fehler beschreiben oder zeigen.</p>
+        <ol>
+            <li>Foto der <b>jetzigen Notenansicht</b></li>
+            <li>Rot markieren, was gemeint ist, Persönliches schwärzen</li>
+            <li>Ein paar Worte dazu. Dein Name freut mich, alle haben denselben Zugang (muss aber nicht).</li>
+        </ol>
+        <p class="rm-klein">Ansicht passt noch nicht? Zurück, Noten einstellen, dann wieder hier.</p>
+        <div class="hm-knoepfe">
+            <button type="button" class="rm-vorab-zurueck">Zurück</button>
+            <button type="button" class="hm-fertig rm-los">Rückmelden</button>
+        </div>
+    </div>`;
+    document.documentElement.appendChild(karte);
+    karte.onclick = e => { if (e.target === karte) rmVorabEnde(); };   // Tipp daneben = zurück
+    karte.querySelector('.rm-vorab-zurueck').onclick = rmVorabEnde;
+    karte.querySelector('.rm-los').onclick = () => { rmVorabEnde(); rueckmeldungOeffnen(); };
+    karte.querySelector('.rm-los').focus();
+}
+
+function rmVorabEnde() {
+    const k = document.getElementById('rmVorab');
+    if (k) k.remove();
+}
+
+async function rueckmeldungOeffnen() {
+    if (!hatZugang || document.getElementById('rueckmeldung')) return;
+    await new Promise(r => setTimeout(r, 350));   // Einstellungsblatt ist sicher weggeglitten
     const seite = document.createElement('div');
     seite.id = 'rueckmeldung';
     seite.setAttribute('role', 'dialog');
+    // Kompakt: Werkzeuge, Bild, Text, Name, Knöpfe. Der Zugang ist für alle gleich,
+    // ohne Name bleibt die Rückmeldung anonym.
     seite.innerHTML = `<div class="rm-innen">
-        <h2>Rückmeldung senden</h2>
-        <p class="rm-hinweis">Geht an den Trainer-Betreuer. Was funktioniert nicht, was fehlt, was ist unklar?</p>
-        <label for="rmText">Nachricht</label>
-        <textarea id="rmText" maxlength="3000" placeholder="Zum Beispiel: Beim Lied „Ruhe“ springt Takt 12 …"></textarea>
-        <label for="rmName">Name oder Kontakt (freiwillig, für Rückfragen)</label>
-        <input type="text" id="rmName" maxlength="100" autocomplete="name">
-        <div class="rm-bildzeile"><input type="checkbox" id="rmMitBild" checked><label for="rmMitBild" style="margin:0">Bildschirmfoto mitsenden</label></div>
-        <div class="rm-werkzeuge rm-bildhinweis">
-            <button type="button" class="chip active" data-werkzeug="stift">✎ Rot markieren</button>
-            <button type="button" class="chip" data-werkzeug="schwarz">■ Schwärzen</button>
-            <button type="button" class="chip rm-zurueck" disabled>↶ Zurück</button>
-            <button type="button" class="chip rm-loeschen" disabled>✕ Alles löschen</button>
+        <h2>Rückmelden</h2>
+        <div class="rm-werkzeuge">
+            <button type="button" class="chip active rm-bildhinweis" data-werkzeug="stift">✎ Rot markieren</button>
+            <button type="button" class="chip rm-bildhinweis" data-werkzeug="schwarz">■ Schwärzen</button>
+            <button type="button" class="chip rm-zurueck rm-bildhinweis" disabled title="Letzten Strich wegnehmen">↶</button>
+            <button type="button" class="chip rm-loeschen rm-bildhinweis" disabled title="Alle Striche wegnehmen">✕</button>
+            <label class="rm-bildzeile"><input type="checkbox" id="rmMitBild" checked>Bild mitsenden</label>
         </div>
-        <p class="rm-hinweis rm-bildhinweis rm-werkzeugtext"></p>
-        <div class="rm-bild"><div class="rm-warten">Bildschirmfoto wird gemacht …</div></div>
+        <div class="rm-bild"><div class="rm-warten">Foto wird gemacht …</div></div>
+        <textarea id="rmText" maxlength="3000" aria-label="Nachricht" placeholder="Was wünschst du dir, was klemmt?"></textarea>
+        <input type="text" id="rmName" maxlength="100" autocomplete="name" aria-label="Name" placeholder="Dein Name (freiwillig)">
         <div class="hm-knoepfe">
-            <button type="button" class="rm-abbrechen">Abbrechen</button>
+            <button type="button" class="rm-abbrechen">Zurück</button>
             <button type="button" class="hm-fertig rm-senden">Senden</button>
         </div>
         <div class="rm-status" aria-live="polite"></div>
     </div>`;
     document.documentElement.appendChild(seite);
     seite.querySelector('.rm-abbrechen').onclick = rueckmeldungEnde;
-    // Zurück nimmt den letzten Strich bzw. das letzte Rechteck weg, Alles löschen alle
+    // ↶ nimmt den letzten Strich bzw. das letzte Rechteck weg, ✕ alle
     seite.querySelector('.rm-zurueck').onclick = () => { rmAktionen.pop(); rmZeichnen(); };
     seite.querySelector('.rm-loeschen').onclick = () => { rmAktionen = []; rmZeichnen(); };
     seite.addEventListener('keydown', e => {
@@ -3672,16 +3706,13 @@ async function rueckmeldungStarten() {
         seite.querySelector('.rm-bild').innerHTML = '<div class="rm-warten">Bildschirmfoto ging hier leider nicht. Die Nachricht lässt sich trotzdem senden.</div>';
         seite.querySelector('#rmMitBild').checked = false;
     }
-    seite.querySelector('#rmText').focus();
+    // Nur mit Maus/Tastatur gleich ins Textfeld: am Handy würde die Tastatur das Bild verdecken
+    if (matchMedia('(pointer: fine)').matches) seite.querySelector('#rmText').focus();
 }
 
 function rmWerkzeugWaehlen(w) {
     rmWerkzeug = w;
     document.querySelectorAll('#rueckmeldung [data-werkzeug]').forEach(k => k.classList.toggle('active', k.dataset.werkzeug === w));
-    const t = document.querySelector('#rueckmeldung .rm-werkzeugtext');
-    if (t) t.textContent = w === 'stift'
-        ? 'Mit dem Finger einkreisen, unterstreichen oder einen Pfeil malen: „das hier“.'
-        : 'Persönliches? Ein Rechteck darüberziehen, dann wird es geschwärzt.';
 }
 
 // Bild neu malen: Foto, dann alle Schritte; vorschau = Schritt, der gerade gezogen wird

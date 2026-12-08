@@ -281,11 +281,13 @@
             </div>
         </div>
 
-        <!-- Rückmeldung: nur mit Chor-Login (body.zugang), öffnet den Editor (trainer.js: rueckmeldungStarten) -->
+        <!-- Rückmelden: nur mit Chor-Login (body.zugang). Ganze Zeile tippbar, öffnet erst das kurze
+             Zwischenfenster, dann den Editor (trainer.js: rueckmeldungStarten, rueckmeldungOeffnen) -->
         <div class="set switches nur-zugang">
-            <div class="switch-row offline-row" id="feedbackRow" onclick="rueckmeldungStarten()">
-                <span class="sw-text">Rückmeldung<small>Nachricht mit Bildschirmfoto an den Trainer-Betreuer</small></span>
-                <button class="chip" type="button">Schreiben</button>
+            <div class="switch-row offline-row" id="feedbackRow" onclick="rueckmeldungStarten()" role="button" tabindex="0"
+                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rueckmeldungStarten()}">
+                <span class="sw-text">Rückmelden<small>Wünsche oder Fehler? Zeig sie mir, das hilft uns beiden.</small></span>
+                <span class="rm-pfeil" aria-hidden="true">›</span>
             </div>
         </div>
 

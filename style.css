@@ -1278,24 +1278,42 @@ body:not(.zugang) .nur-zugang { display: none; }
     font: 18px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; -webkit-text-size-adjust: 100%;
     padding: env(safe-area-inset-top, 0px) 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
 #rueckmeldung .rm-innen { max-width: 680px; margin: 0 auto; }
-#rueckmeldung h2 { margin: 14px 0 6px; font-size: 24px; }
-#rueckmeldung .rm-hinweis { color: #57554f; font-size: 16px; margin: 4px 0 8px; }
-#rueckmeldung label { display: block; font-weight: 600; margin: 14px 0 6px; }
-#rueckmeldung textarea, #rueckmeldung input[type=text] { width: 100%; box-sizing: border-box; font: inherit; font-size: 18px;
-    padding: 12px; border: 1px solid #cfccc4; border-radius: 10px; background: #fff; color: inherit; }
-#rueckmeldung textarea { min-height: 120px; resize: vertical; }
-#rueckmeldung .rm-bildzeile { display: flex; align-items: center; gap: 10px; margin: 16px 0 6px; font-weight: 600; }
-#rueckmeldung .rm-bildzeile input { width: 26px; height: 26px; }
+#rueckmeldung h2 { margin: 10px 0 6px; font-size: 20px; }
+/* Textfelder 16 px und mehr: sonst zoomt iOS beim Antippen */
+#rueckmeldung textarea, #rueckmeldung input[type=text] { display: block; width: 100%; box-sizing: border-box; font: inherit; font-size: 17px;
+    padding: 8px 10px; margin-top: 8px; border: 1px solid #cfccc4; border-radius: 8px; background: #fff; color: inherit; }
+#rueckmeldung textarea { min-height: 76px; resize: vertical; }
+#rueckmeldung .rm-bildzeile { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 15px; color: #57554f; cursor: pointer; }
+#rueckmeldung .rm-bildzeile input { width: 20px; height: 20px; margin: 0; }
 #rueckmeldung .rm-bild { position: relative; text-align: center; }
-#rueckmeldung .rm-werkzeuge { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 4px; }
+#rueckmeldung .rm-werkzeuge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
 #rueckmeldung .rm-werkzeuge .chip:disabled { opacity: 0.4; cursor: default; }
-#rueckmeldung .rm-werkzeuge .chip { font-size: 17px; padding: 12px 16px; }
-#rueckmeldung canvas { max-width: 100%; max-height: 60vh; border: 1px solid #cfccc4; border-radius: 8px; touch-action: none; cursor: crosshair; background: #fff; }
-#rueckmeldung .rm-warten { padding: 40px 0; text-align: center; color: #57554f; }
-#rueckmeldung .hm-knoepfe { margin-top: 18px; }
-#rueckmeldung .rm-status { margin-top: 12px; font-weight: 600; min-height: 1.4em; }
+#rueckmeldung .rm-werkzeuge .chip { font-size: 15px; padding: 6px 11px; position: relative; }
+#rueckmeldung .rm-werkzeuge .chip::before { content: ""; position: absolute; inset: -4px -3px; }   /* größere Trefferfläche */
+#rueckmeldung canvas { max-width: 100%; max-height: 52vh; border: 1px solid #cfccc4; border-radius: 8px; touch-action: none; cursor: crosshair; background: #fff; }
+#rueckmeldung .rm-warten { padding: 30px 0; text-align: center; color: #57554f; }
+#rueckmeldung .hm-knoepfe { margin-top: 10px; }
+#rueckmeldung .hm-knoepfe button, #rmVorab .hm-knoepfe button { padding: 10px 16px; font-size: 16px; }
+#rueckmeldung .rm-senden, #rmVorab .rm-los { flex: 1; }
+#rueckmeldung .rm-status { margin-top: 8px; font-weight: 600; min-height: 1.4em; }
 #rueckmeldung .rm-status.gut { color: #2f7d32; }
 #rueckmeldung .rm-status.schlecht { color: #c62828; }
+
+/* Zwischenfenster vor dem Editor: kurz sagen, was kommt (wie die Startbildschirm-Karte) */
+#rmVorab { position: fixed; inset: 0; z-index: 2147483003; display: flex; align-items: center; justify-content: center;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    background: rgba(20, 20, 18, .55); overflow-y: auto;
+    font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; -webkit-text-size-adjust: 100%; }
+#rmVorab .rm-karte { width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto; box-sizing: border-box;
+    padding: 14px 16px 12px; border-radius: 14px; background: #fbfaf7; color: #1f1f1e; box-shadow: 0 12px 36px rgba(0, 0, 0, .35); }
+#rmVorab h2 { margin: 0 0 6px; font-size: 20px; line-height: 1.2; }
+#rmVorab p { margin: 0 0 8px; }
+#rmVorab ol { margin: 0 0 8px; padding-left: 1.3em; }
+#rmVorab li { margin: 0 0 3px; }
+#rmVorab .rm-klein { font-size: 14px; color: #57554f; }
+#rmVorab .hm-knoepfe { margin-top: 10px; }
+/* Pfeil statt Knopf in der Einstellungszeile: die ganze Zeile ist tippbar */
+.rm-pfeil { flex: none; font-size: 26px; line-height: 1; color: #8a877f; padding: 0 4px; }
 
 /* ==================== HOMESCREEN-ANLEITUNG ====================
    Begrüßung beim Öffnen und Anleitung aus den Einstellungen (trainer.js,
