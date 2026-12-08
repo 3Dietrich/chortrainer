@@ -3665,7 +3665,7 @@ async function rueckmeldungOeffnen() {
         <div class="rm-bild"><div class="rm-warten">Foto wird gemacht …</div></div>
         <textarea id="rmText" maxlength="3000" aria-label="Nachricht" placeholder="Was wünschst du dir, was klemmt?"></textarea>
         <input type="text" id="rmName" maxlength="100" autocomplete="name" aria-label="Name" placeholder="Dein Name (freiwillig)">
-        <!-- Gerät: automatisch ausgefüllt, mit ✕ weg (dann gehen Gerät und Bildschirmgröße nicht mit) -->
+        <!-- Gerät: automatisch ausgefüllt, mit ✕ weg (dann fehlen Gerätekennung und Bildschirmgröße in der Mail) -->
         <div class="rm-geraet"><span class="rm-geraet-text"></span><button type="button" class="rm-geraet-x"></button></div>
         <div class="hm-knoepfe">
             <button type="button" class="rm-abbrechen">Zurück</button>
@@ -3731,10 +3731,10 @@ function rmGeraetZeigen() {
     const z = document.querySelector('#rueckmeldung .rm-geraet');
     if (!z) return;
     z.classList.toggle('aus', !rmGeraetMit);
-    z.querySelector('.rm-geraet-text').textContent = rmGeraetMit ? rmGeraetLesbar() : 'Gerät wird nicht mitgeschickt';
+    z.querySelector('.rm-geraet-text').textContent = rmGeraetMit ? rmGeraetLesbar() : 'Ohne Angabe zum Gerät';
     const x = z.querySelector('.rm-geraet-x');
     x.textContent = rmGeraetMit ? '✕' : '↶';
-    x.title = rmGeraetMit ? 'Gerät nicht mitschicken' : 'Gerät doch mitschicken';
+    x.title = rmGeraetMit ? 'Angabe zum Gerät weglassen' : 'Angabe zum Gerät wieder dazu';
     x.setAttribute('aria-label', x.title);
 }
 
