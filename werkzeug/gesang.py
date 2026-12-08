@@ -665,9 +665,17 @@ def mp3(wav, ziel):
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', wav, '-ac', '1', '-b:a', f'{MP3_KBPS}k', ziel], check=True)
 
 
-# Männer im Kanon (@dd 20261208, Hörproben): eine Oktave tiefer, zwei verschiedene Stimmen im Wechsel.
+# Kanon mit Chorstimmen (@dd 20261208, Hörproben „Kanon mit S A T B“ ✓): die Einsätze singen reihum
+# 4+ Einsätze A T S B, 3 Einsätze A S B, 2 Einsätze A B; Männer eine Oktave tiefer, das Ostinato singt der Bass.
 # (Stimme, Oktave, Konsonanten-Faktor, Kehlkopf s: Klangfarbe um s verschoben, Tonhöhe bleibt; s > 1 heller)
-KANON_MAENNER = [('de2', -1, 0.8, 1.0), ('de6', -1, 1.0, 2 ** (3 / 12))]
+KANON_STIMMEN = {
+    'S': ('de5', 0, 1.0, 1.0),
+    'A': ('de5', 0, 1.0, 0.89),              # Kehlkopf größer: dunkler
+    'T': ('de6', -1, 1.0, 2 ** (3 / 12)),
+    'B': ('de2', -1, 0.8, 0.89),
+}
+KANON_FOLGE = {2: 'AB', 3: 'ASB'}            # sonst ATSB
+kanon_anzahl = 0                              # Einsätze des Kanons, den rendern() gerade bearbeitet
 
 
 def phrasen_ausgleich(y, sr, fenster=2.5, grenze_db=6.0):
@@ -699,12 +707,15 @@ def phrasen_ausgleich(y, sr, fenster=2.5, grenze_db=6.0):
 def klang_fuer(name):
     """{'db', 'okt', 'kons', 's'} einer Spur: Stimme und wie sie singt."""
     m = re.match(r'einsatz (\d+)$', name.lower())
-    if m and SPRACHE == 'de' and int(m.group(1)) % 2 == 0:
-        db, okt, kons, s = KANON_MAENNER[(int(m.group(1)) // 2 - 1) % len(KANON_MAENNER)]
+    stimme = None
+    if m and SPRACHE == 'de':
+        folge = KANON_FOLGE.get(kanon_anzahl, 'ATSB')
+        stimme = folge[(int(m.group(1)) - 1) % len(folge)]
+    if name.lower() == 'ostinato' and SPRACHE == 'de':   # notiert in Frauenlage, gesungen vom Bass
+        stimme = 'B'
+    if stimme:
+        db, okt, kons, s = KANON_STIMMEN[stimme]
         return {'db': db, 'okt': okt, 'kons': kons, 's': s}
-    if name.lower() == 'ostinato' and SPRACHE == 'de':   # notiert in Frauenlage, gesungen von Männern
-        db, okt, kons, s_ = KANON_MAENNER[-1]
-        return {'db': db, 'okt': okt, 'kons': kons, 's': s_}
     return {'db': stimme_fuer(name), 'okt': 0, 'kons': 1.0, 's': 1.0}
 
 
@@ -781,6 +792,8 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
         info['sprache'] = 'en'
     vorlauf = 1.0
     chor = []
+    global kanon_anzahl
+    kanon_anzahl = sum(1 for name, _, _ in spuren(root) if re.match(r'einsatz \d+$', name.lower()))
     for name, part, key in (spuren(root) if mit_text else []):
         silben = silben_lesen(root, part, key, achse)
         if silben:
