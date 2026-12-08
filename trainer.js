@@ -43,6 +43,10 @@ let pendingResume = null;      // {tick, play}: nach dem Neuladen hier weitermac
 let taktWahl = null;           // gewählter Takt (Tipp in die Noten, roter Rahmen), null = keiner
 let strophe = 0;               // gewählte Strophe (0 = alle), siehe strophenErmitteln
 let strophenBereiche = [];     // [{ start, ende }] in Ticks je Durchgang
+// Kanon (siehe kanonErmitteln): hier oben, weil loopAnwenden und updateTrackVolumes sie früh lesen
+let kanonInfo = null;          // { einsaetze: [{ index, ab }], ostinato: [index] } oder null
+let kanonDrin = new Set();     // „Reinkommen“: Track-Indizes, die schon eingesetzt haben
+let kanonUhr = null;           // geplanter genauer Einsatz (setTimeout)
 let bereich = null;            // Abspielbereich { start, ende } in Ticks (dazu von, bis, vonAb, bisBis), null = keiner
 let bereichVorschau = null;    // Bereich beim Ziehen, noch nicht gesetzt
 const BEREICH_LOOP_START = true;   // neuer Bereich: Loop-Knopf neben Play zuerst an?
@@ -797,7 +801,7 @@ function updateTrackVolumes() {
             return;
         }
         // Vordergrund 100 %, Hintergrund bgAmp
-        const laut = (allActive || activeTracks.has(i)) ? 1.0 : bgAmp;
+        const laut = ((allActive || activeTracks.has(i)) ? 1.0 : bgAmp) * kanonFaktor(i);
         const stimme = gesang[spurName(t)];
         if (stimme) {
             stimme.gain.gain.setTargetAtTime(laut * stimmPegel(t), gesangKontext().currentTime, 0.02);
@@ -2747,7 +2751,8 @@ function bereichAufheben() {
 // derselbe Knopf das ganze Lied (wie der Schalter in den Einstellungen). Aus: hell,
 // an: rot. Die Wiederholungszeichen folgen dem Bereichs-Loop.
 function loopAnwenden() {
-    const an = bereich ? bereichLoop : isLooping;
+    // Kanon „Reinkommen“/„Alle zugleich“: immer im Kreis, sonst bricht der Kanon nach einer Runde ab
+    const an = bereich ? bereichLoop : (kanonInfo && strophe > 0) ? true : isLooping;
     api.isLooping = an;
     const knopf = document.getElementById('bereichLoopBtn');
     if (knopf) {
@@ -3445,7 +3450,7 @@ const HILFE = [
         'Rückmelden: Wünsche oder Fehler an den Trainer-Betreuer schicken, mit einem Foto der jetzigen Notenansicht. Im Bild rot markieren, was gemeint ist, Persönliches schwärzen. Name freiwillig. Nur mit Chor-Login.']
 ];
 HILFE.push(['Kopfzeile', '.strophewrap', '<span class="k">Alle Strophen</span><span class="k hell">Strophe 2</span>',
-    'Strophe: bei Liedern mit mehreren Strophen spielt „Strophe 2“ nur diesen Durchgang, von der Strophe bis zum Ende ihres Refrains (die letzte bis zum Schluss). Mit Loop wird nur sie wiederholt. Ein markierter Bereich gilt vor der Strophe. „Alle Strophen“ spielt das ganze Lied. Beim Kanon steht hier „Reinkommen“ (die Einsätze ① ② ③ kommen einer nach dem anderen herein) oder „Alle zugleich“ (nur die Strecke, in der alle singen, mit Loop immer wieder).']);
+    'Strophe: bei Liedern mit mehreren Strophen spielt „Strophe 2“ nur diesen Durchgang, von der Strophe bis zum Ende ihres Refrains (die letzte bis zum Schluss). Mit Loop wird nur sie wiederholt. Ein markierter Bereich gilt vor der Strophe. „Alle Strophen“ spielt das ganze Lied. Beim Kanon steht hier „Einzelstimme“ (nur ①, singt einfach durch), „Reinkommen“ (① fängt an, ② ③ … setzen nacheinander ein, dann läuft der Kanon immer weiter) oder „Alle zugleich“ (alle Einsätze von Anfang an, immer im Kreis).']);
 HILFE.push(['Einstellungen (Zahnrad)', '#kanonRow', '<span class="k hell">Kanons</span>',
     'Kanons: zeigt die Kanons zusätzlich unten in der Liedliste oder blendet sie wieder aus. Nur mit Chor-Login; wer sich als Kanon-Gast anmeldet, sieht ohnehin nur die Kanons.']);
 // Admin-Regler für den Pegel je Stimme (nur Hörseite am Mac, ?admin): siehe pegelAdmin()
@@ -4278,31 +4283,78 @@ function strophenGemerkt() {
     try { return JSON.parse(localStorage.getItem(STROPHE_KEY) || '{}') || {}; } catch (e) { return {}; }
 }
 
-// Kanon (@dd 20261208): Stimmen „Einsatz 1“ … „Einsatz n“, jede setzt später ein und hört früher auf.
-// „Alle zugleich“ ist die Strecke, in der alle Einsätze singen: vom Einsatz des letzten bis zum Schluss
-// des ersten. Ergebnis [{ start, ende }] in Ticks oder null, wenn das Lied kein Kanon ist.
-function kanonBereich() {
+/* Kanon (@dd 20261208): Die Partitur ist eine Runde der Melodie lang (wie im Druck). Stimmen „Einsatz 1“
+   … „Einsatz n“ singen sie reihum versetzt, Einsatz k beginnt im k-ten Abschnitt mit ①; in der Schleife
+   ergibt das den vollen Kanon. Die Wahl in der Kopfzeile (Variable strophe):
+     0 „Einzelstimme“  nur Einsatz 1, singt einfach durch (Loop wie eingestellt)
+     1 „Reinkommen“    Einsatz k wird erst ab seinem Abschnitt hörbar, danach bleibt er (Loop immer an)
+     2 „Alle zugleich“ alle Einsätze von Anfang an (Loop immer an)
+   Ostinato: bei „Reinkommen“ und „Alle zugleich“ von Anfang an dabei, bei „Einzelstimme“ still. */
+
+function kanonErmitteln() {
+    kanonInfo = null;
     if (!api.score || !api.tickCache) return null;
-    const einsaetze = api.score.tracks.filter(t => /^Einsatz \d$/.test(spurName(t)));
+    const einsaetze = [], ostinato = [];
+    api.score.tracks.forEach((t, i) => {
+        const m = spurName(t).match(/^Einsatz (\d)$/);
+        if (m) einsaetze.push({ index: i, nr: +m[1] });
+        else if (/^Ostinato/i.test(spurName(t))) ostinato.push(i);
+    });
     if (einsaetze.length < 2) return null;
-    let anfang = 0, ende = Infinity;
-    for (const t of einsaetze) {
-        const bars = t.staves[0].bars;
-        const klingt = bars.map(b => b.voices.some(v => v.beats.some(bt => !bt.isRest && !bt.isEmpty)));
-        const erster = klingt.indexOf(true), letzter = klingt.lastIndexOf(true);
-        if (erster < 0) return null;
-        anfang = Math.max(anfang, erster);
-        ende = Math.min(ende, letzter);
-    }
+    einsaetze.sort((a, b) => a.nr - b.nr);
     const takte = api.tickCache.masterBars;
-    if (ende < anfang || !takte[anfang] || !takte[ende]) return null;
-    return [{ start: takte[anfang].start, ende: takte[ende].end }];
+    const lang = takte.length / einsaetze.length;     // Takte je Abschnitt
+    if (!Number.isInteger(lang)) return null;
+    einsaetze.forEach((e, k) => { e.ab = takte[k * lang].start; });
+    kanonInfo = { einsaetze, ostinato };
+    return kanonInfo;
 }
+
+// Lautstärke-Faktor einer Spur durch die Kanon-Wahl (1 = wie eingestellt, 0 = still)
+function kanonFaktor(i) {
+    if (!kanonInfo) return 1;
+    const istEinsatz = kanonInfo.einsaetze.some(e => e.index === i);
+    if (!istEinsatz && !kanonInfo.ostinato.includes(i)) return 1;
+    if (strophe === 0) return i === kanonInfo.einsaetze[0].index ? 1 : 0;
+    if (strophe === 1) return !istEinsatz || kanonDrin.has(i) ? 1 : 0;
+    return 1;
+}
+
+// „Reinkommen“: wer bis zu dieser Stelle eingesetzt hat (neu ab der Stelle, sonst nur dazu)
+function kanonDrinAb(tick, neu) {
+    if (!kanonInfo) return;
+    if (neu) kanonDrin = new Set();
+    kanonInfo.einsaetze.forEach(e => { if (e.ab <= tick) kanonDrin.add(e.index); });
+}
+
+// Beim Abspielen: Einsätze genau zur Taktgrenze hörbar machen (kurz vorher geplant)
+api.playerPositionChanged.on(e => {
+    if (!kanonInfo || strophe !== 1 || api.playerState !== 1) return;
+    const naechster = kanonInfo.einsaetze.find(x => !kanonDrin.has(x.index));
+    if (!naechster) return;
+    const msJeTick = viertelMs() / 960;
+    const bis = (naechster.ab - e.currentTick) * msJeTick;
+    if (bis > 400 || kanonUhr) return;
+    kanonUhr = setTimeout(() => {
+        kanonUhr = null;
+        if (strophe !== 1) return;
+        kanonDrin.add(naechster.index);
+        updateTrackVolumes();
+    }, Math.max(0, bis - 15));
+});
+// Start von vorn (vor dem zweiten Einsatz): wieder nur ①, die anderen kommen nacheinander herein
+api.playerStateChanged.on(args => {
+    if (!kanonInfo || strophe !== 1) return;
+    if (args.state === 1 && api.tickPosition < kanonInfo.einsaetze[1].ab) {
+        clearTimeout(kanonUhr); kanonUhr = null;
+        kanonDrinAb(api.tickPosition, true);
+        updateTrackVolumes();
+    }
+});
 
 function strophenErmitteln() {
     strophenBereiche = [];
-    const kanon = kanonBereich();
-    if (kanon) return strophenWahlZeigen(kanon, true);
+    if (kanonErmitteln()) return strophenWahlZeigen([], true);
     const verse = Math.max(1, ...Array.from(gesangPartitur.matchAll(/<lyric[^>]*number="(\d+)"/g), m => +m[1]));
     if (api.score && api.tickCache && verse > 1) {
         const mbs = api.score.masterBars;
@@ -4317,19 +4369,21 @@ function strophenErmitteln() {
     strophenWahlZeigen(strophenBereiche, false);
 }
 
-// Auswahl in der Kopfzeile: Strophen, beim Kanon „Reinkommen“ (ganzes Stück, die Stimmen kommen
-// eine nach der anderen herein, @dd: „reinkommen“) oder „Alle zugleich“ (nur die Strecke, in der alle singen)
+// Auswahl in der Kopfzeile: Strophen, beim Kanon „Einzelstimme“, „Reinkommen“ oder „Alle zugleich“
+// (siehe kanonErmitteln)
 function strophenWahlZeigen(bereiche, kanon) {
     strophenBereiche = bereiche;
     const wahl = document.getElementById('stropheSelect');
-    const n = strophenBereiche.length;
+    const n = kanon ? 2 : strophenBereiche.length;   // Kanon: Wahl 0 … 2
     const mindestens = kanon ? 1 : 2;
     wahl.parentNode.hidden = n < mindestens;
     wahl.setAttribute('aria-label', kanon ? 'Kanon' : 'Strophe');
+    wahl.parentNode.classList.toggle('kanon', !!kanon);   // kurze Kanon-Wörter ganz zeigen (style.css)
     // Handy: kurz („Alle“, „Str. 2“), sonst ausgeschrieben
     const kurz = matchMedia('(max-width: 600px)').matches;
     wahl.innerHTML = kanon
-        ? `<option value="0">${kurz ? 'Rein' : 'Reinkommen'}</option><option value="1">${kurz ? 'Voll' : 'Alle zugleich'}</option>`
+        ? `<option value="0">${kurz ? 'Solo' : 'Einzelstimme'}</option><option value="1">${kurz ? 'Rein' : 'Reinkommen'}</option>` +
+          `<option value="2">${kurz ? 'Voll' : 'Alle zugleich'}</option>`
         : `<option value="0">${kurz ? 'Alle' : 'Alle Strophen'}</option>` +
         strophenBereiche.map((_, i) => `<option value="${i + 1}">${kurz ? 'Str.' : 'Strophe'} ${i + 1}</option>`).join('');
     const gemerkt = +(strophenGemerkt()[lastLoadedFile] || 0);
@@ -4351,6 +4405,11 @@ function stropheWaehlen(nr) {
 /* Strophe an alphaTab geben (nur ohne Bereich; der Bereich gilt vor der Strophe).
    springen: Strich bzw. laufende Wiedergabe in die Strophe holen, wenn sie außerhalb steht. */
 function stropheAnwenden(springen) {
+    if (kanonInfo) {
+        clearTimeout(kanonUhr); kanonUhr = null;
+        kanonDrinAb(api.tickPosition, true);
+        if (api.score) updateTrackVolumes();
+    }
     const b = strophe ? strophenBereiche[strophe - 1] : null;
     if (!bereich) {
         if (b) {
