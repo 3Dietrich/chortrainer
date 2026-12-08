@@ -1448,6 +1448,11 @@ body.touch-liste .songwrap { cursor: pointer; }
     z-index: 2;
     transition: left 0.08s linear;
 }
+/* ① (die eigene, sichtbare Stimme): kräftiger Strich, deutlicher als der alphaTab-Cursor */
+.kanon-marke.eins { border-left-width: 3px; opacity: 1; }
+.kanon-marke.eins b { width: 20px; height: 20px; left: -10px; top: -19px; line-height: 20px; box-shadow: 0 0 0 2px #fff; }
+/* Kanon: „nur gewählte zeigen“ entfällt (trainer.js nurKnopfZeigen) */
+.nur-btn[hidden], #soloZeile[hidden] { display: none; }
 .kanon-marke b {
     position: absolute;
     top: -17px;

@@ -84,7 +84,7 @@ function saveSettings() {
     const settings = {
         song: currentSong,
         sound: document.getElementById('soundSelect').value,
-        volume: currentDb,
+        volume: normalDb !== null ? normalDb : currentDb,   // Kanon: eigener Wert in KANON_STAND_KEY
         looping: isLooping,
         countIn: isCountIn,
         countInArt: countInArt,
@@ -323,6 +323,7 @@ async function loadSelectedSong() {
     strophenBereiche = [];
     // Kanon-Stand gehört zum alten Lied (sonst dämpft er Spuren des neuen bis midiLoaded)
     kanonInfo = null;
+    kanonNormalDb();
     clearTimeout(kanonUhr); kanonUhr = null;
     if (bereich) bereichAufheben();
     else api.playbackRange = null;
@@ -813,9 +814,13 @@ function nurKnopfZeigen() {
     const nur = document.getElementById('nurBtn');
     if (!nur) return;
     nur.disabled = activeTracks.size === 0;
-    // „Andere Stimmen“ wirkt nur, wenn eine Stimme gewählt ist: sonst blass
+    // Kanon (@dd 20261208): zu sehen ist ohnehin nur ①, „nur gewählte zeigen“ entfällt dort
+    nur.hidden = !!kanonInfo;
+    const zeile = document.getElementById('soloZeile');
+    if (zeile) zeile.hidden = !!kanonInfo;
+    // „Andere Stimmen“ wirkt nur, wenn eine Stimme gewählt ist: sonst blass (Kanon: ① ist die eigene)
     const chor = document.getElementById('chorRegler');
-    if (chor) chor.classList.toggle('blass', activeTracks.size === 0);
+    if (chor) chor.classList.toggle('blass', !kanonInfo && activeTracks.size === 0);
     nur.classList.toggle('active', isSoloView);
     nur.setAttribute('aria-pressed', isSoloView);
 }
@@ -1429,6 +1434,7 @@ function setBgVolume(db) {
     currentDb = Math.max(MIN_DB, Math.min(MAX_DB, Number(db)));
     updateBgDisplay();
     updateTrackVolumes();
+    if (kanonInfo) kanonStandMerken();
     saveSettings();
 }
 
@@ -3472,7 +3478,7 @@ const HILFE = [
         'Bereich ändern: am roten Wiederholungszeichen ziehen macht ihn länger oder kürzer, innen ziehen oder die Pfeiltasten verschieben ihn, in Vierteln (so passt auch ein Auftakt hinein).\n' +
         'Neuer Bereich: außerhalb des Rahmens ziehen.'],
     ['Lied hören', '#chorRegler', '<span class="k">{svg:#chorRegler}</span>',
-        'Andere Stimmen: wie laut die übrigen Stimmen neben der eigenen (rot) klingen. Antippen schaltet sie stumm und wieder zurück. Nach rechts oder oben ziehen macht sie lauter, nach links oder unten leiser. Ganz klein (Punkte) sind sie stumm, gleich groß klingen alle gleich laut. Bei „Alle“ blass.'],
+        'Andere Stimmen: wie laut die übrigen Stimmen neben der eigenen (rot) klingen. Antippen schaltet sie stumm und wieder zurück. Nach rechts oder oben ziehen macht sie lauter, nach links oder unten leiser. Ganz klein (Punkte) sind sie stumm, gleich groß klingen alle gleich laut. Bei „Alle“ blass. Beim Kanon ist ① die eigene Stimme, die anderen Einsätze sind die Mitsänger (eigener Wert je Kanon, anfangs alle gleich laut).'],
     ['Üben', '#metronomeBtn', '<span class="k">{svg:#metronomeBtn}</span>',
         'Metronom: tickt im Takt mit, das Pendel im Knopf schwingt dazu (ausgeschaltet steht es). Antippen schaltet es ein und aus. Wischen wie beim Tempo: nach rechts oder oben lauter, nach links oder unten leiser, von 50 bis 100 %. Dabei steht die Zahl in einer Blase und es ist zu hören, steht das Lied, klickt es zur Probe.'],
     ['Üben', '#alphaTab', '<span class="k hell">♩ ♪</span>',
@@ -4361,14 +4367,22 @@ const KANON_FARBEN = ['#f85454', '#2f7de1', '#1f9d55', '#9b4dd8', '#e08a00', '#0
 const OSTINATO_FARBE = '#8a6d3b';
 let kanonAn = true;      // Schalter „Kanon“: Einsätze kommen nacheinander herein
 let kanonLoop = true;    // Loop beim Kanon (eigener Stand, damit der allgemeine Loop unberührt bleibt)
+let normalDb = null;     // „Andere Stimmen“ außerhalb des Kanons, solange ein Kanon geladen ist (sonst null)
 
 function kanonStand() {
     try { return JSON.parse(localStorage.getItem(KANON_STAND_KEY) || '{}') || {}; } catch (e) { return {}; }
 }
 function kanonStandMerken() {
     const g = kanonStand();
-    g[lastLoadedFile] = { an: kanonAn, loop: kanonLoop };
+    g[lastLoadedFile] = { an: kanonAn, loop: kanonLoop, db: currentDb };
     try { localStorage.setItem(KANON_STAND_KEY, JSON.stringify(g)); } catch (e) {}
+}
+
+function kanonNormalDb() {
+    if (normalDb === null) return;
+    currentDb = normalDb;
+    normalDb = null;
+    updateBgDisplay();
 }
 
 function kanonErmitteln() {
@@ -4380,11 +4394,11 @@ function kanonErmitteln() {
         if (m) einsaetze.push({ index: i, nr: +m[1] });
         else if (/^Ostinato/i.test(spurName(t))) ostinato.push(i);
     });
-    if (einsaetze.length < 2) return null;
+    if (einsaetze.length < 2) { kanonNormalDb(); return null; }
     einsaetze.sort((a, b) => a.nr - b.nr);
     const takte = api.tickCache.masterBars;
     const lang = takte.length / einsaetze.length;     // Takte je Abschnitt
-    if (!Number.isInteger(lang)) return null;
+    if (!Number.isInteger(lang)) { kanonNormalDb(); return null; }
     einsaetze.forEach((e, k) => { e.ab = takte[k * lang].start; });
     kanonInfo = { einsaetze, ostinato };
     kanonTexteFaerben();
@@ -4392,6 +4406,10 @@ function kanonErmitteln() {
     const st = kanonStand()[lastLoadedFile] || {};
     kanonAn = st.an !== false;
     kanonLoop = st.loop !== false;
+    // „Andere Stimmen“ je Kanon eigen, Vorgabe alle gleich laut; der Wert der übrigen Lieder bleibt gemerkt
+    if (normalDb === null) normalDb = currentDb;
+    currentDb = st.db !== undefined ? st.db : MAX_DB;
+    updateBgDisplay();
     if (!activeTracks.size) [...einsaetze.map(e => e.index), ...ostinato].forEach(i => activeTracks.add(i));
     activeTracks.add(einsaetze[0].index);
     clearTimeout(kanonUhr); kanonUhr = null;
@@ -4401,14 +4419,16 @@ function kanonErmitteln() {
     return kanonInfo;
 }
 
-// Lautstärke einer Kanon-Spur (1 = hörbar, 0 = still), null = keine Kanon-Spur
+// Lautstärke einer Kanon-Spur (0 = still), null = keine Kanon-Spur. ① ist die eigene Stimme (voll),
+// die übrigen hörbaren Einsätze und das Ostinato folgen „Andere Stimmen“ (@dd 20261208)
 function kanonFaktor(i) {
     if (!kanonInfo) return null;
     const e = kanonInfo.einsaetze.find(x => x.index === i);
     if (!e && !kanonInfo.ostinato.includes(i)) return null;
     if (!activeTracks.has(i)) return 0;
     if (kanonAn && e && !kanonDrin.has(i)) return 0;
-    return 1;
+    if (e === kanonInfo.einsaetze[0]) return 1;
+    return bgAmplitude();
 }
 
 // Schalter „Kanon“ (statt „Alle“ in der Stimmenleiste)
@@ -4487,7 +4507,8 @@ function kanonMarken(tick = api.tickPosition) {
     if (!f) { alte.forEach(e => e.remove()); return; }
     const da = new Map(Array.from(alte, e => [e.dataset.nr, e]));
     kanonInfo.einsaetze.forEach((e, k) => {
-        if (k === 0 || !kanonFaktor(e.index)) return;
+        // ① zeigt seine Stelle immer (kräftiger als der Cursor), die anderen nur, wenn sie zu hören sind
+        if (k > 0 && !(activeTracks.has(e.index) && (!kanonAn || kanonDrin.has(e.index)))) return;
         const bb = kanonSchlagBounds(f, e, tick);
         if (!bb) return;
         const v = bb.visualBounds, takt = bb.barBounds.visualBounds;
@@ -4495,7 +4516,7 @@ function kanonMarken(tick = api.tickPosition) {
         if (m) da.delete(String(e.nr));
         else {
             m = document.createElement('div');
-            m.className = 'kanon-marke';
+            m.className = 'kanon-marke' + (k === 0 ? ' eins' : '');
             m.dataset.nr = e.nr;
             m.style.setProperty('--farbe', KANON_FARBEN[(e.nr - 1) % KANON_FARBEN.length]);
             m.innerHTML = `<b>${e.nr}</b>`;
@@ -4539,7 +4560,7 @@ const kanonLetzterSchlag = new Map();
 api.playerPositionChanged.on(e => {
     if (!kanonInfo || api.playerState !== 1) return;
     [...kanonInfo.einsaetze.map(x => x.index), ...kanonInfo.ostinato].forEach(i => {
-        if (!kanonFaktor(i)) { kanonLetzterSchlag.delete(i); return; }
+        if (!(activeTracks.has(i) && (!kanonAn || kanonInfo.ostinato.includes(i) || kanonDrin.has(i)))) { kanonLetzterSchlag.delete(i); return; }
         const fund = api.tickCache.findBeat(new Set([i]), e.currentTick);
         const b = fund && fund.beat;
         if (!b || kanonLetzterSchlag.get(i) === b) return;
