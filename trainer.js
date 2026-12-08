@@ -2090,57 +2090,32 @@ makeSwipe(document.getElementById('tempoBox'), () => currentTempoFactor, (f0, n)
     if (ziel !== currentTempoFactor) setTempoFactor(ziel);
 });
 
-/* --- Transponieren (@dd 20261208): ±6 Halbtöne, 0 = Original, gilt für alle Lieder und Stimmen ---
-   alphaTab verschiebt Noten und Wiedergabe über staff.transpositionPitch; die Tonart rechnet der
-   Trainer selbst um (alphaTab lässt sie stehen), die Schreibweise der Töne ergibt sich dann aus ihr.
-   Der Gesang folgt beim Abspielen (gesangVorbereiten / gesangFolgen). */
+/* --- Tonhöhe (@dd 20261208): Wiedergabe ±6 Halbtöne höher oder tiefer, 0 = wie notiert ---
+   Nur der Klang wandert (für alle, die tiefer oder höher singen wollen). Die Noten bleiben, wie sie
+   geschrieben sind: alphaTab verschiebt die Wiedergabe über staff.transpositionPitch, und
+   displayTranspositionPitch gleicht genau das im Notenbild wieder aus, Tonart und Vorzeichen bleiben.
+   Der Gesang folgt beim Abspielen (gesangVorbereiten / gesangFolgen). Gilt für alle Lieder. */
 const TON_KEY = 'chorTrainerTon';
 let ton = Math.max(-6, Math.min(6, parseInt(localStorage.getItem(TON_KEY), 10) || 0));
-const TONART_DUR = { '-7': 'Ces', '-6': 'Ges', '-5': 'Des', '-4': 'As', '-3': 'Es', '-2': 'B', '-1': 'F', 0: 'C',
-    1: 'G', 2: 'D', 3: 'A', 4: 'E', 5: 'H', 6: 'Fis', 7: 'Cis' };
-const TONART_MOLL = { '-7': 'as', '-6': 'es', '-5': 'b', '-4': 'f', '-3': 'c', '-2': 'g', '-1': 'd', 0: 'a',
-    1: 'e', 2: 'h', 3: 'fis', 4: 'cis', 5: 'gis', 6: 'dis', 7: 'ais' };
 
-/** Vorzeichen (−7…7, Kreuze positiv) um n Halbtöne verschieben; höchstens 6 Vorzeichen,
-    beim Tritonus nach oben Kreuze, nach unten Be. */
-function tonartVerschieben(vz, n) {
-    if (!n) return vz;
-    let k = (((vz + 7 * n) % 12) + 12) % 12;
-    if (k > 6) k -= 12;
-    if (k === 6 && n < 0) k = -6;
-    return k;
-}
-
-/** Transposition auf die geladene Partitur legen (Original bleibt in _ton* gemerkt). */
+/** Tonhöhe auf die geladene Partitur legen (Originalwerte bleiben in _ton* gemerkt). */
 function tonAufScore(score) {
     if (!score) return;
     score.tracks.forEach(t => t.staves.forEach(st => {
         if (st._tonTp === undefined) st._tonTp = st.transpositionPitch;
-        st.transpositionPitch = st._tonTp - ton;
-        st.bars.forEach(b => {
-            if (b._tonVz === undefined) b._tonVz = b.keySignature;
-            b.keySignature = tonartVerschieben(b._tonVz, ton);
-            // Notierte Vorzeichen (♯/♭ aus der MusicXML) passen nach dem Verschieben nicht mehr:
-            // dann setzt alphaTab sie selbst aus der neuen Tonart
-            b.voices.forEach(v => v.beats.forEach(bt => bt.notes.forEach(nt => {
-                if (nt._tonAm === undefined) nt._tonAm = nt.accidentalMode;
-                nt.accidentalMode = ton ? 0 : nt._tonAm;
-            })));
-        });
+        if (st._tonDtp === undefined) st._tonDtp = st.displayTranspositionPitch;
+        st.transpositionPitch = st._tonTp - ton;          // Klang: +ton Halbtöne
+        st.displayTranspositionPitch = st._tonDtp + ton;  // Notenbild: zurückgerechnet, bleibt wie notiert
     }));
 }
 
-/** Anzeige: Zahl (−6…+6) und die klingende Tonart darunter. */
+/** Anzeige: Zahl (−6…+6), rot, wenn nicht wie notiert. */
 function tonAnzeigen() {
     const box = document.getElementById('tonBox');
     if (!box) return;
     document.getElementById('tonWert').textContent = ton > 0 ? '+' + ton : ton < 0 ? '−' + (-ton) : '0';
     box.classList.toggle('verschoben', ton !== 0);
     box.setAttribute('aria-valuenow', ton);
-    const t = api.score && api.score.tracks.find(x => x.name && x.staves.length);
-    const b = t && t.staves[0].bars[0];
-    document.getElementById('tonArt').textContent = !b ? ''
-        : b.keySignatureType === 1 ? TONART_MOLL[b.keySignature] + '-Moll' : TONART_DUR[b.keySignature] + '-Dur';
 }
 
 function tonSetzen(n) {
@@ -2169,7 +2144,7 @@ function tonSetzen(n) {
 
 makeSwipe(document.getElementById('tonBox'), () => ton, (t0, n) => tonSetzen(t0 + n), 24);
 
-// Zweimal schnell auf die Zahl (nicht auf ‹ ›): zurück zum Original
+// Zweimal schnell auf die Zahl (nicht auf ‹ ›): zurück auf 0
 (() => {
     const box = document.getElementById('tonBox');
     let letzt = 0, start = null;
@@ -3487,8 +3462,8 @@ const HILFE = [
         'Aufnahme anhören: spielt eine echte Aufnahme des Liedes. Noch einmal tippen schließt sie. Gibt es nicht bei jedem Lied.'],
     ['Lied hören', '#hpDl', '<span class="k">{svg:#hpDl} MP3</span>',
         'MP3: speichert die Aufnahme auf dem Gerät, zum Anhören auch ohne Trainer.'],
-    ['Üben', '#tonBox', '<span class="k">‹ Ton 0 ›</span>',
-        'Transponieren: ‹ singt einen Halbton tiefer, › einen höher, bis 6 Halbtöne. Noten, Klavier und Gesang gehen mit, darunter steht die neue Tonart. Gilt für alle Lieder, bis man es zurückstellt; rot heißt verschoben. Zweimal schnell auf die Zahl tippen: wieder Original (0).'],
+    ['Üben', '#tonBox', '<span class="k">‹ Tonhöhe 0 ›</span>',
+        'Tonhöhe: ‹ klingt einen Halbton tiefer, › einen höher, bis 6 Halbtöne. Klavier und Gesang gehen mit, die Noten bleiben, wie sie geschrieben sind. Gilt für alle Lieder, bis man es zurückstellt; rot heißt verstellt. Zweimal schnell auf die Zahl tippen: wieder 0.'],
     ['Üben', '#tempoBox', '<span class="k">‹ 100 % ›</span>',
         'Tempo: ‹ macht langsamer, › schneller. 100 % ist das Originaltempo, darunter steht es in Schlägen pro Minute (BPM). Zweimal schnell auf die Zahl tippen: Tempo in BPM direkt eintippen.'],
     ['Üben', '#bereichLoopBtn', '<span class="k">{svg:#bereichLoopBtn}</span>',

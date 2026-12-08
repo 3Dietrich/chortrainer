@@ -105,11 +105,11 @@
             <!-- Bedienzeile: links Transponieren, Mitte Play, rechts Metronom + Tempo als ein Block -->
             <div class="p-ctl">
                 <div class="ctl-side left">
-                    <!-- Transponieren: ‹ › tippen oder wischen, ±6 Halbtöne, gilt für alle Lieder (trainer.js tonSetzen) -->
-                    <div class="tempo-box ton-box swipe-box" id="tonBox" tabindex="0" role="slider" aria-label="Transponieren in Halbtönen"
-                        title="Transponieren: ‹ tiefer, › höher, zweimal auf die Zahl = Original">
+                    <!-- Tonhöhe: ‹ › tippen oder wischen, Wiedergabe ±6 Halbtöne, Noten bleiben (trainer.js tonSetzen) -->
+                    <div class="tempo-box ton-box swipe-box" id="tonBox" tabindex="0" role="slider" aria-label="Tonhöhe der Wiedergabe in Halbtönen"
+                        title="Tonhöhe: ‹ tiefer, › höher, zweimal auf die Zahl = 0">
                         <button class="chev" data-step="-1" aria-label="tiefer">‹</button>
-                        <div class="t-val"><small>Ton</small><b id="tonWert">0</b><span id="tonArt"></span></div>
+                        <div class="t-val"><small>Tonhöhe</small><b id="tonWert">0</b></div>
                         <button class="chev" data-step="1" aria-label="höher">›</button>
                     </div>
                 </div>
