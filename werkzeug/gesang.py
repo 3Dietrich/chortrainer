@@ -701,7 +701,19 @@ KANON_STIMMEN = {
 }
 KANON_ANSATZ = (0, 70)                        # (ANSATZ_CENT, WEICH_MS) für Kanon-Spuren
 KANON_FOLGE = {2: 'AB', 3: 'ASB'}            # sonst ATSB
-kanon_anzahl = 0                              # Einsätze des Kanons, den rendern() gerade bearbeitet
+kanon_anzahl = 0                              # Einsätze des Kanons, den rendern() gerade bearbeitet (0 = kein Kanon)
+
+
+def kanon_angabe(root):
+    """Kanon nur mit ausdrücklicher Angabe in der MusicXML (@dd 20261208, „Einsätze kann es viele geben“):
+    <identification><miscellaneous><miscellaneous-field name="kanon">4</…> = Zahl der Einsätze, sonst 0."""
+    for f in root.iter('miscellaneous-field'):
+        if f.get('name') == 'kanon':
+            try:
+                return int((f.text or '').strip())
+            except ValueError:
+                return 0
+    return 0
 
 
 def phrasen_ausgleich(y, sr, fenster=2.5, grenze_db=6.0):
@@ -732,12 +744,12 @@ def phrasen_ausgleich(y, sr, fenster=2.5, grenze_db=6.0):
 
 def klang_fuer(name):
     """{'db', 'okt', 'kons', 's'} einer Spur: Stimme und wie sie singt."""
-    m = re.match(r'einsatz (\d+)$', name.lower())
+    m = re.match(r'einsatz (\d+)$', name.lower()) if kanon_anzahl else None
     stimme = None
     if m and SPRACHE == 'de':
         folge = KANON_FOLGE.get(kanon_anzahl, 'ATSB')
         stimme = folge[(int(m.group(1)) - 1) % len(folge)]
-    if name.lower() == 'ostinato' and SPRACHE == 'de':   # notiert in Frauenlage, gesungen vom Bass
+    if kanon_anzahl and name.lower() == 'ostinato' and SPRACHE == 'de':   # notiert in Frauenlage, gesungen vom Bass
         stimme = 'B'
     if stimme:
         db, okt, kons, s = KANON_STIMMEN[stimme]
@@ -750,10 +762,10 @@ def stimme_fuer(name):
     mann = 'tenor' in n or 'bass' in n or 'bariton' in n or 'männer' in n
     # Kanon (@dd 20261208): Einsätze abwechselnd Frau/Mann, damit man die Einsätze auseinanderhört;
     # das Ostinato (tief) singt die Männerstimme
-    m = re.match(r'einsatz (\d+)$', n)
+    m = re.match(r'einsatz (\d+)$', n) if kanon_anzahl else None
     if m:
         mann = int(m.group(1)) % 2 == 0
-    if n == 'ostinato':
+    if kanon_anzahl and n == 'ostinato':
         mann = True
     if SPRACHE == 'en':
         return 'us3' if mann else 'us1'
@@ -820,7 +832,7 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
     chor = []
     global kanon_anzahl, ANSATZ_CENT, WEICH_MS
     ansatz_sonst = (ANSATZ_CENT, WEICH_MS)
-    kanon_anzahl = sum(1 for name, _, _ in spuren(root) if re.match(r'einsatz \d+$', name.lower()))
+    kanon_anzahl = kanon_angabe(root)
     for name, part, key in (spuren(root) if mit_text else []):
         silben = silben_lesen(root, part, key, achse)
         if silben:
@@ -834,7 +846,7 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
         silben_laute(silben)
         klang = klang_fuer(name)
         db = klang['db']
-        ANSATZ_CENT, WEICH_MS = (KANON_ANSATZ if re.match(r'(einsatz \d+|ostinato)$', name.lower()) else ansatz_sonst)
+        ANSATZ_CENT, WEICH_MS = (KANON_ANSATZ if kanon_anzahl and re.match(r'(einsatz \d+|ostinato)$', name.lower()) else ansatz_sonst)
         for tempo in TEMPI:
             f = tempo / 100
             # Langsamer singen statt dehnen: Notenzeiten strecken, Konsonanten bleiben natürlich
@@ -855,7 +867,7 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
             x, sr = sf.read(roh)
             sr = int(round(sr * klang['s']))
             x = auf_sr(lautstaerke_vibrato(x, sr, zeilen, klang['kons']), sr)
-            if re.match(r'einsatz \d+$', name.lower()):
+            if kanon_anzahl and re.match(r'einsatz \d+$', name.lower()):
                 x = phrasen_ausgleich(x, SR)   # Kanon: jede Zeile gleich laut
             y = hall(x, SR)
             # Gleich laut nach Lautheit (RMS der klingenden Stellen), nicht nach Spitze:

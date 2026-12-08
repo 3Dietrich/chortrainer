@@ -676,7 +676,7 @@ function generateVoiceButtons(score) {
     allBtn.className = 'v-btn all';
     allBtn.id = 'voice-btn-all';
     // Kanon (@dd 20261208): links der Schalter „Kanon“ statt „Alle“ (kanonSchalter)
-    const kanonLied = trackMap.allMusicalTracks.filter(t => /^Einsatz \d$/.test(spurName(t))).length > 1;
+    const kanonLied = kanonAngabe() > 0 && trackMap.allMusicalTracks.filter(t => /^Einsatz \d$/.test(spurName(t))).length > 1;
     container.classList.toggle('kanon-leiste', kanonLied);
     allBtn.innerText = kanonLied ? 'Kanon' : 'Alle';
     allBtn.title = kanonLied ? 'Stimmen nacheinander einsetzen lassen' : '';
@@ -720,12 +720,12 @@ function generateVoiceButtons(score) {
         spanShort.className = 'btn-short-text';
         spanShort.innerText = item.normName.charAt(0).toUpperCase();
         // Kanon (@dd 20261208): „Einsatz 2“ heißt im Knopf ② wie im Notenblatt
-        const einsatz = item.name.replace(/\u00a0/g, ' ').match(/^Einsatz (\d)$/);
+        const einsatz = kanonAngabe() ? item.name.replace(/\u00a0/g, ' ').match(/^Einsatz (\d)$/) : null;
         const numMatch = einsatz ? null : item.name.match(/\d+/);
         if (einsatz) {
             spanShort.innerText = '①②③④⑤⑥⑦⑧⑨'[+einsatz[1] - 1];
             btn.style.setProperty('--farbe', KANON_FARBEN[(+einsatz[1] - 1) % KANON_FARBEN.length]);
-        } else if (/^Ostinato/i.test(item.name)) btn.style.setProperty('--farbe', OSTINATO_FARBE);
+        } else if (kanonAngabe() && /^Ostinato/i.test(item.name)) btn.style.setProperty('--farbe', OSTINATO_FARBE);
         if (numMatch) {
             const nr = document.createElement('small');
             nr.className = 'v-nr';
@@ -1161,7 +1161,7 @@ function updateView() {
     nurKnopfZeigen();
 
     let tracksToRender = trackMap.allMusicalTracks;
-    const istKanon = api.score.tracks.filter(t => /^Einsatz \d$/.test(spurName(t))).length > 1;
+    const istKanon = kanonAngabe() > 0 && api.score.tracks.filter(t => /^Einsatz \d$/.test(spurName(t))).length > 1;
     if (istKanon) {
         // Kanon (@dd 20261208): eine Notenzeile (Einsatz 1 = die Melodie, dazu ein Ostinato), die anderen
         // Einsätze laufen als Markierungen darüber (kanonMarken)
@@ -4385,9 +4385,18 @@ function kanonNormalDb() {
     updateBgDisplay();
 }
 
+// Kanon nur mit ausdrücklicher Angabe in der MusicXML (@dd 20261208): im Kopf
+// <miscellaneous-field name="kanon">4</miscellaneous-field> = Zahl der Einsätze. Die Stimmen heißen dann
+// „Einsatz 1“ … „Einsatz n“ (+ „Ostinato“); Stimmennamen allein machen kein Lied zum Kanon.
+function kanonAngabe() {
+    const m = gesangPartitur.match(/<miscellaneous-field\s+name="kanon"\s*>\s*(\d+)\s*</);
+    return m ? +m[1] : 0;
+}
+
 function kanonErmitteln() {
     kanonInfo = null;
     if (!api.score || !api.tickCache) return null;
+    if (!kanonAngabe()) { kanonNormalDb(); return null; }
     const einsaetze = [], ostinato = [];
     api.score.tracks.forEach((t, i) => {
         const m = spurName(t).match(/^Einsatz (\d)$/);
