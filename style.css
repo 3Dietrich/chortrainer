@@ -411,7 +411,8 @@ input[type=range]::-moz-range-thumb {
 /* Bedienzeile: drei Spalten, Play genau in der Mitte */
 .p-ctl {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    /* Play in der Mitte des freien Platzes, nicht der Zeile: Metronom + Tempo brauchen mehr als der Ton (@dd) */
+    grid-template-columns: auto 1fr auto;
     align-items: center;
     gap: 10px;
 }
@@ -439,16 +440,9 @@ input[type=range]::-moz-range-thumb {
 }
 .tempo-gruppe .metro-btn.active { background: rgba(248, 84, 84, 0.22); }
 .tempo-gruppe .tempo-box { border-radius: 0 12px 12px 0; }
-.tempo-gruppe .metro-btn { width: 32px; }
-.tempo-gruppe .metro-btn svg { width: 24px; height: 24px; }
-/* Schmal: Metronom + Tempo müssen neben Play passen (Play bleibt mittig) */
-@media (max-width: 400px) {
-    .tempo-gruppe .tempo-box .chev { width: 20px; }
-}
+/* Sehr schmal: Pfeile enger, das Metronom behält seine Größe */
 @media (max-width: 360px) {
-    .tempo-gruppe .metro-btn { width: 28px; }
-    .tempo-gruppe .tempo-box .chev, .ton-box .chev { width: 14px; }
-    .tempo-gruppe .t-val { min-width: 46px; }
+    .tempo-box .chev { width: 16px; }
 }
 
 /* Metronom direkt in der Leiste */
@@ -630,6 +624,7 @@ input[type=range]::-moz-range-thumb {
 }
 
 .p-ctl .play svg { width: 30px; height: 30px; }
+.p-ctl > .play-wrap { justify-self: center; }
 
 /* Loop (Bereich oder ganzes Lied), rechts neben Play. Auf dem Handy schwebt er neben
    Play (absolut), damit Play in der Mitte bleibt; Trefferfläche unsichtbar größer. */
