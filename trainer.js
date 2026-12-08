@@ -153,6 +153,25 @@ function loadSavedSettings() {
     } catch (e) { console.error("Load settings failed", e); }
 }
 
+/** Kanon: früher war ① vorgewählt, dann klangen die anderen Einsätze nur im Hintergrund (-20 dB) und man
+    hörte fast nur die erste Stimme. Diese alte Vorwahl einmal je Lied verwerfen (dann gilt „Alle“);
+    was danach gewählt wird, bleibt wie bei jedem Lied gemerkt. Gibt die Stimmen oder null zurück. */
+function kanonVorwahlPruefen(song, stimmen) {
+    const opt = Array.from(document.getElementById('songSelect').options).find(o => o.value === song);
+    if (!opt || opt.dataset.kanon === undefined) return stimmen;
+    const merk = 'chorTrainerKanonAlle:' + song;
+    if (localStorage.getItem(merk)) return stimmen;
+    try { localStorage.setItem(merk, '1'); } catch (e) {}
+    if (stimmen.length !== 1 || stimmen[0] !== 0) return stimmen;
+    // auch aus dem Speicher nehmen, sonst holt der zweite Ladeweg sie zurück
+    try {
+        const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        if (s.voices) delete s.voices[song];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    } catch (e) {}
+    return null;
+}
+
 /** Song-spezifische Stimmenauswahl nach Score-Load wiederherstellen. */
 function loadSavedSettingsForSong() {
     const data = localStorage.getItem(STORAGE_KEY);
@@ -160,8 +179,9 @@ function loadSavedSettingsForSong() {
     try {
         const s = JSON.parse(data);
         const currentSong = document.getElementById('songSelect').value;
-        if (s.voices && s.voices[currentSong]) {
-            activeTracks = new Set(s.voices[currentSong]);
+        const gemerkt = s.voices && s.voices[currentSong] && kanonVorwahlPruefen(currentSong, s.voices[currentSong]);
+        if (gemerkt) {
+            activeTracks = new Set(gemerkt);
         } else {
             activeTracks.clear();
         }
@@ -328,7 +348,7 @@ async function loadSelectedSong() {
             const s = JSON.parse(data);
             const currentSong = document.getElementById('songSelect').value;
             if (s.voices && s.voices[currentSong]) {
-                savedVoices = s.voices[currentSong];
+                savedVoices = kanonVorwahlPruefen(currentSong, s.voices[currentSong]);
             }
         } catch (e) { }
     }
@@ -336,9 +356,6 @@ async function loadSelectedSong() {
     // State zurücksetzen
     if (savedVoices) {
         activeTracks = new Set(savedVoices);
-    } else if (document.getElementById('songSelect').selectedOptions[0]?.dataset.kanon !== undefined) {
-        // Kanon ohne gemerkte Wahl: ① gewählt, dann steht nur eine Notenzeile da statt aller Einsätze
-        activeTracks = new Set([0]);
     } else {
         activeTracks.clear();
     }
