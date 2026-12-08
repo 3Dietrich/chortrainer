@@ -36,6 +36,11 @@ MP3_KBPS = 48        # mono, 22 kHz: reicht für die Stimmen, hält den Offline-
 
 # Vibrato: wenig Tonhöhe, mehr Lautstärke
 VIB_HZ, VIB_CENT, VIB_AM, VIB_EIN, VIB_RAMPE = 5.2, 4, 0.15, 0.22, 0.35
+# Ansatz (@dd 20261208: „die Ansätze dürfen nicht schleifen, stimmvoll und offen, nicht herausgedrückt“):
+# ANSATZ_CENT = Ton kommt so viele Cent von unten in die Note (0 = sofort auf dem Ton),
+# WEICH_MS = Vokal nach einer Pause blendet so lange ein (überdeckt das Knarren des Übergangs aus der Stille),
+# HAUCH_MS = kurzer Hauch (h) vor einem Vokal nach einer Pause statt des harten Ansatzes (0 = aus)
+ANSATZ_CENT, WEICH_MS, HAUCH_MS = 25, 0, 0
 
 STEP = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 VOKALE = {'a', 'a:', 'e:', 'E', 'E:', 'I', 'i:', 'O', 'o:', 'U', 'u:', 'Y', 'y:', '2:', '9', '@', '6',
@@ -386,8 +391,8 @@ def tonkurve(s, t_start, dauer_ms, versatz_ms=0):
         hz = next((h for a, e, h in s['teile'] if a <= abs_t < e), s['teile'][-1][2])
         tt = t + versatz_ms
         cent = VIB_CENT * vib_tiefe(tt / 1000) * math.sin(2 * math.pi * VIB_HZ * abs_t)
-        if tt < 40:
-            cent -= 25 * (1 - tt / 40)   # kleiner Ansatz von unten
+        if tt < 40 and ANSATZ_CENT:
+            cent -= ANSATZ_CENT * (1 - tt / 40)   # kleiner Ansatz von unten
         pkt.append(f'{100 * t / max(1, dauer_ms):.1f} {hz * 2 ** (cent / 1200):.1f}')
     return ' '.join(pkt)
 
@@ -443,6 +448,9 @@ def pho_bauen(silben, vorlauf):
         for l, d in zip(an, an_ms[i]):
             if l == 'VOR':
                 vok_start = t   # Vokal beginnt schon hier
+                if HAUCH_MS:   # Hauch-Einsatz: erst h, dann der Vokal
+                    ereignisse.append(('h', t, t + HAUCH_MS, None, s['teile'][0][2]))
+                    vok_start = t + HAUCH_MS
             else:
                 ereignisse.append(('_' if l == '?' else l, t, t + d, None, s['teile'][0][2]))
             t += d
@@ -525,6 +533,21 @@ def lautstaerke_vibrato(x, sr, zeilen, kons=1.0):
     if kons != 1.0:
         k = max(1, int(0.01 * sr))
         g = np.convolve(g, np.ones(k) / k, 'same')
+    if WEICH_MS:
+        # Weicher Einsatz: Vokal (oder Hauch) nach einer Pause blendet ein, der Übergang aus der Stille bleibt stumm
+        pos, vorher = 0.0, None
+        for z in zeilen:
+            t = z.split()
+            d = float(t[1]) / 1000
+            if vorher == '_' and t[0] != '_':
+                i0 = int(pos * sr)
+                still = max(0, i0 - int(0.03 * sr))
+                g[still:i0] = 0
+                n = min(len(x) - i0, int(WEICH_MS / 1000 * sr))
+                if n > 0:
+                    g[i0:i0 + n] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(n) / n)
+            vorher = t[0]
+            pos += d
     if SPRACHE == 'en':
         f, knall = plosive_formen(x, sr, zeilen)
         return x * g * f + knall
