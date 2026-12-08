@@ -1412,3 +1412,46 @@ body:not(.zugang) .nur-zugang { display: none; }
 #pegelAdmin .pa-knoepfe { display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px; }
 #pegelAdmin .pa-speichern { background: var(--red); }
 #pegelAdmin .pa-stand { min-height: 1.4em; margin-top: 6px; color: var(--mute); font-size: 16px; text-align: right; }
+
+/* Liedliste fürs Handy (trainer.js liedListeHandy): eigene, schmale Liste statt der iOS-Auswahl */
+body.touch-liste #songSelect { pointer-events: none; }
+body.touch-liste .songwrap { cursor: pointer; }
+.liedliste-schleier {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(0, 0, 0, 0.25);
+}
+.liedliste {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    max-width: 420px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;   /* Wischen am Ende schiebt nicht die Seite */
+    background: var(--ink2);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+    padding: 4px 0;
+}
+.liedliste-zeile {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    color: var(--on-ink);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.25;
+    padding: 7px 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.liedliste-zeile:first-child { border-top: none; }
+.liedliste-zeile.aktiv { background: var(--red); font-weight: 700; }
+.liedliste-zeile.gesperrt { color: var(--mute); opacity: 0.7; }
+.liedliste-zeile:not(.gesperrt):not(.aktiv):active { background: rgba(255, 255, 255, 0.12); }

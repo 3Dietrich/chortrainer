@@ -301,6 +301,12 @@ async function loadSelectedSong() {
     else api.playbackRange = null;
     // Eintrag "Chor-Login" in der Songauswahl: Auswahl zurücksetzen, zur Anmeldung
     const auswahl = document.getElementById('songSelect');
+    // Kanon-Login mit Chor-Login: kein Umweg über kanon.php, die Kanons einfach zeigen und den ersten laden
+    if (auswahl.value === KANON_LOGIN_WERT && hatZugang) {
+        try { localStorage.setItem(KANON_KEY, '1'); } catch (e) {}
+        kanonListeAnwenden();
+        auswahl.value = KANON_OPTIONEN[0].value;
+    }
     if (auswahl.value === LOGIN_WERT || auswahl.value === KANON_LOGIN_WERT) {
         const ziel = auswahl.value === LOGIN_WERT ? 'login.php' : 'kanon.php';
         if (lastLoadedFile) auswahl.value = lastLoadedFile;
@@ -3130,7 +3136,8 @@ let hatKanon = false;    // Kanon-Login (kanon.php, Cookie tvkanon): nur die Kan
 /* Kanons (@dd 20261208): Lieder mit data-kanon. Wer nur zum Kanonsingen kommt (Kanon-Login),
    sieht ausschließlich die Kanons. Chormitglieder sehen sie zusätzlich, wenn sie sie in den
    Einstellungen einschalten (je Gerät gemerkt) oder auch den Kanon-Login haben. Ohne jeden Login
-   stehen sie nicht einzeln in der Liste, nur der Eintrag „Kanon-Login“. */
+   stehen sie nicht einzeln in der Liste, nur der Eintrag „Kanon-Login“. Mit Chor-Login und ausgeblendeten
+   Kanons steht derselbe Eintrag unten und blendet sie direkt ein. */
 const KANON_KEY = 'chorTrainerKanons';
 const KANON_OPTIONEN = Array.from(document.querySelectorAll('#songSelect option[data-kanon]'));
 
@@ -3170,6 +3177,9 @@ function kanonListeAnwenden() {
     if (!hatZugang) return;
     const an = kanonsGewuenscht();
     KANON_OPTIONEN.forEach(o => { if (an) select.add(o); else o.remove(); });
+    // Kanons ausgeblendet: unten "Kanon-Login", der sie mit Chor-Login sofort zeigt (loadSelectedSong)
+    select.querySelector(`option[value="${KANON_LOGIN_WERT}"]`)?.remove();
+    if (!an && KANON_OPTIONEN.length) select.add(new Option('🔑 Kanon-Login', KANON_LOGIN_WERT));
     if (!select.selectedOptions[0]) select.selectedIndex = 0;
     const knopf = document.getElementById('kanonBtn');
     if (knopf) knopf.textContent = an ? 'Ausblenden' : 'Zeigen';
@@ -3200,7 +3210,7 @@ function zugangAnwenden() {
         }
     });
     select.add(new Option('🔑 Alle Lieder: Chor-Login', LOGIN_WERT));
-    if (KANON_OPTIONEN.length) select.add(new Option('🔑 Nur Kanons: Kanon-Login', KANON_LOGIN_WERT));
+    if (KANON_OPTIONEN.length) select.add(new Option('🔑 Kanon-Login', KANON_LOGIN_WERT));
     // Gespeicherter oder per Link gewählter Song gesperrt: ersten freien nehmen
     if (!select.selectedOptions[0] || select.selectedOptions[0].disabled) {
         select.value = select.querySelector('option[data-frei]').value;
@@ -4404,4 +4414,66 @@ function blitz(el) {
     el.addEventListener('pointerup', () => { const z = ziel; ab(); if (z) location.href = z; });
     ['pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, ab));
     el.addEventListener('contextmenu', e => e.preventDefault());
+})();
+
+/* Liedliste fürs Handy (@dd 20261208): Die eingebaute iOS-Auswahl ist bei vielen Liedern sehr lang,
+   und beim Scrollen wählt man leicht aus Versehen ein Lied. Auf Touch-Geräten öffnet ein Tipp aufs
+   Lied darum eine eigene, schmale Liste. Gewählt wird nur mit "click": den schickt der Browser nach
+   einem Wischen nicht, Scrollen wählt also nie etwas aus. Das <select> bleibt die Datenquelle
+   (Zugang, Kanons, gesperrte Lieder kommen von dort). Am Rechner bleibt die normale Auswahl. */
+(function liedListeHandy() {
+    if (!matchMedia('(hover: none) and (pointer: coarse)').matches) return;
+    const select = document.getElementById('songSelect');
+    const wrap = select?.closest('.songwrap');
+    if (!wrap) return;
+    document.body.classList.add('touch-liste');
+    let schleier = null;
+    function zu() {
+        if (!schleier) return;
+        schleier.remove();
+        schleier = null;
+        document.removeEventListener('keydown', taste, true);
+    }
+    // Esc schließt die Liste, bevor andere Esc-Handler greifen
+    function taste(e) {
+        if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); zu(); }
+    }
+    function auf() {
+        if (schleier) return zu();
+        schleier = document.createElement('div');
+        schleier.className = 'liedliste-schleier';
+        const liste = document.createElement('div');
+        liste.className = 'liedliste';
+        liste.setAttribute('role', 'listbox');
+        liste.setAttribute('aria-label', 'Lied wählen');
+        // Unter der Leiste, so hoch wie Platz ist
+        const oben = Math.round(wrap.getBoundingClientRect().bottom + 4);
+        liste.style.top = oben + 'px';
+        liste.style.maxHeight = `calc(100dvh - ${oben + 12}px - var(--safe-b))`;
+        let aktiv = null;
+        for (const o of select.options) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'liedliste-zeile';
+            b.textContent = o.text;
+            b.setAttribute('role', 'option');
+            if (o.disabled) { b.disabled = true; b.classList.add('gesperrt'); }
+            if (o.selected) { b.classList.add('aktiv'); b.setAttribute('aria-selected', 'true'); aktiv = b; }
+            b.addEventListener('click', () => {
+                zu();
+                if (o.disabled || o.selected) return;
+                select.value = o.value;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            liste.appendChild(b);
+        }
+        schleier.appendChild(liste);
+        // Tipp neben die Liste schließt sie
+        schleier.addEventListener('click', e => { if (e.target === schleier) zu(); });
+        document.body.appendChild(schleier);
+        document.addEventListener('keydown', taste, true);
+        // Aktuelles Lied sichtbar, ohne die Seite zu verschieben
+        if (aktiv) liste.scrollTop = aktiv.offsetTop - liste.clientHeight / 2 + aktiv.offsetHeight / 2;
+    }
+    wrap.addEventListener('click', e => { e.preventDefault(); auf(); });
 })();
