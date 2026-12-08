@@ -4444,8 +4444,11 @@ function kanonFaktor(i) {
     if (!activeTracks.has(i)) return 0;
     if (kanonAn && e && !kanonDrin.has(i)) return 0;
     if (e === kanonInfo.einsaetze[0]) return 1;
+    if (!e) return bgAmplitude() * OSTINATO_PEGEL;
     return bgAmplitude();
 }
+// Ostinato leiser als die Einsätze (@dd 20261208: „das Ostinato leiser“), etwa −4,4 dB
+const OSTINATO_PEGEL = 0.6;
 
 // Schalter „Kanon“ (statt „Alle“ in der Stimmenleiste)
 function kanonSchalter() {
