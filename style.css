@@ -36,7 +36,7 @@ body {
 
 /* Nirgends markieren: langes Drücken auf Noten oder Knöpfe öffnet sonst
    "Kopieren | Mit Google suchen", und das bekommt man kaum wieder weg.
-   Nur das Takt-Feld bleibt beschreibbar (siehe #taktNummer). */
+   Eingabefelder bleiben beschreibbar. */
 body {
     -webkit-user-select: none;
     user-select: none;
@@ -419,49 +419,37 @@ input[type=range]::-moz-range-thumb {
 .ctl-side { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ctl-side.right { justify-content: flex-end; }
 
-/* Takt-Nummer + Go: ein Teil, Feld links weiß, Go rechts rot */
-.takt-box {
+/* Transponieren: wie die Tempo-Box, schmaler; verschoben = Zahl rot (gilt für alle Lieder, nicht vergessen) */
+.ton-box .t-val { min-width: 44px; }
+.ton-box.verschoben .t-val b { color: var(--red); }
+
+/* Metronom + Tempo: ein Block, das Metronom sitzt links in der Tempo-Box */
+.tempo-gruppe {
     display: flex;
     align-items: stretch;
-    height: 39px;                /* so hoch wie die Stimmknöpfe darüber: kleines Werkzeug */
     border-radius: 12px;
-    overflow: hidden;
+    background: var(--ink2);
     flex-shrink: 0;
 }
-
-#taktNummer {
-    width: 40px;
-    height: 39px;
-    border: none;
-    border-radius: 0;
-    text-align: center;
-    font-family: inherit;
-    font-size: 20px;
-    font-weight: 700;
-    background: #fff;
-    color: var(--ink);
-    -webkit-user-select: text;
-    user-select: text;
+.tempo-gruppe .metro-btn {
+    height: auto;
+    border-radius: 12px 0 0 12px;
+    background: transparent;
+    border-right: 1px solid var(--line);
 }
-
-#taktNummer.flash { animation: takt-flash 0.8s ease; }
-
-@keyframes takt-flash {
-    0%, 40% { background: var(--red); color: #fff; }
-    100% { background: #fff; color: var(--ink); }
+.tempo-gruppe .metro-btn.active { background: rgba(248, 84, 84, 0.22); }
+.tempo-gruppe .tempo-box { border-radius: 0 12px 12px 0; }
+.tempo-gruppe .metro-btn { width: 32px; }
+.tempo-gruppe .metro-btn svg { width: 24px; height: 24px; }
+/* Schmal: Metronom + Tempo müssen neben Play passen (Play bleibt mittig) */
+@media (max-width: 400px) {
+    .tempo-gruppe .tempo-box .chev { width: 20px; }
 }
-
-.go-btn {
-    height: 39px;
-    padding: 0 9px;
-    border-radius: 0;
-    background: var(--red);
-    color: #fff;
-    font-weight: 800;
-    font-size: 18px;
+@media (max-width: 360px) {
+    .tempo-gruppe .metro-btn { width: 28px; }
+    .tempo-gruppe .tempo-box .chev, .ton-box .chev { width: 14px; }
+    .tempo-gruppe .t-val { min-width: 46px; }
 }
-
-.go-btn:active { filter: brightness(0.9); }
 
 /* Metronom direkt in der Leiste */
 .metro-btn {
@@ -919,8 +907,6 @@ body.sheet-open #sheet { transform: none; }
     .fs-btn { padding: 0 10px; }
     .p-ctl { gap: 6px; }
     .ctl-side { gap: 5px; }
-    #taktNummer { width: 36px; font-size: 18px; }
-    .go-btn { padding: 0 7px; font-size: 16px; }
     .metro-btn { width: 36px; }
     .p-ctl .play { width: 62px; height: 62px; }
     .tempo-box .chev { width: 20px; }
@@ -954,7 +940,6 @@ body.sheet-open #sheet { transform: none; }
     .chor-regler svg { width: 46px; }
     .p-ctl { display: flex; gap: 8px; flex: none; }
     .ctl-side { gap: 6px; }
-    .takt-box, #taktNummer, .go-btn, .metro-btn { height: 44px; }
     .p-ctl .play { width: 52px; height: 52px; }
     .p-ctl .play svg { width: 22px; height: 22px; }
     .loop-btn { right: -12px; top: -12px; width: 32px; height: 32px; }
@@ -1173,9 +1158,8 @@ body.sheet-open #sheet { transform: none; }
     .ctl-side .bf-wert, .p-voices .bf-wert { bottom: auto; top: calc(100% + 10px); }   /* oben ist der Bildschirmrand */
     .p-ctl .play { width: 48px; height: 48px; }
     .p-ctl .play svg { width: 20px; height: 20px; }
-    .takt-box, .tempo-box, .metro-btn { height: 44px; }
+    .tempo-box { height: 44px; }
     .metro-btn { width: 44px; }
-    #taktNummer, .go-btn { height: 44px; font-size: 19px; }
     .t-val b { font-size: 18px; }
 
     .seg .v-btn { padding: 8px 13px; font-size: 17px; }

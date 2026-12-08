@@ -102,22 +102,16 @@
                 </div>
             </div>
 
-            <!-- Bedienung: Takt + Go (beliebig oft denselben Takt aufrufen), Play, Tempo -->
-            <!-- Bedienzeile: links Takt+Go und Metronom, Mitte Play, rechts Tempo -->
+            <!-- Bedienzeile: links Transponieren, Mitte Play, rechts Metronom + Tempo als ein Block -->
             <div class="p-ctl">
                 <div class="ctl-side left">
-                    <!-- Takt-Nummer und Go als ein zusammenhängendes Teil -->
-                    <div class="takt-box" title="Takt eingeben, Go springt hin (beliebig oft)">
-                        <input type="text" id="taktNummer" value="1" inputmode="numeric" pattern="[0-9]*"
-                            aria-label="Takt" autocomplete="off" onkeydown="if(event.key==='Enter') { jumpTo(); this.blur(); }">
-                        <button class="go-btn" id="jumpBtn" onclick="jumpTo()">Go</button>
+                    <!-- Transponieren: ‹ › tippen oder wischen, ±6 Halbtöne, gilt für alle Lieder (trainer.js tonSetzen) -->
+                    <div class="tempo-box ton-box swipe-box" id="tonBox" tabindex="0" role="slider" aria-label="Transponieren in Halbtönen"
+                        title="Transponieren: ‹ tiefer, › höher, zweimal auf die Zahl = Original">
+                        <button class="chev" data-step="-1" aria-label="tiefer">‹</button>
+                        <div class="t-val"><small>Ton</small><b id="tonWert">0</b><span id="tonArt"></span></div>
+                        <button class="chev" data-step="1" aria-label="höher">›</button>
                     </div>
-                    <button class="metro-btn" id="metronomeBtn" title="Metronom: tippen an/aus, wischen = Lautstärke (rechts/oben lauter)">
-                        <svg viewBox="0 0 24 24"><path d="M8 21h8l-3-17h-2z" /><path d="M6 21h12" />
-                            <!-- Pendel: dreht um den Drehpunkt (12|14), trainer.js schwenkt es im Schlag -->
-                            <g id="metroArm" class="metro-arm"><path d="M12 14V4" /><rect x="10.6" y="7" width="2.8" height="2.4" rx=".6" /></g></svg>
-                        <b class="bf-wert" id="metroWert"></b>
-                    </button>
                 </div>
                 <div class="play-wrap">
                     <button id="playBtn" class="play" onclick="handlePlayClick()" title="Abspielen / Pause (Leertaste)">
@@ -131,12 +125,21 @@
                     </button>
                 </div>
                 <div class="ctl-side right">
-                    <!-- Tempo: ‹ › tippen oder wischen (rechts/oben schneller, links/unten langsamer) -->
-                    <div class="tempo-box swipe-box" id="tempoBox" tabindex="0" role="slider" aria-label="Tempo in Prozent"
-                        title="Wischen: rechts/oben schneller, links/unten langsamer">
-                        <button class="chev" data-step="-1" aria-label="langsamer">‹</button>
-                        <div class="t-val"><small>Tempo</small><b id="tempoShort">100 %</b><span id="bpmDisplay">– BPM</span></div>
-                        <button class="chev" data-step="1" aria-label="schneller">›</button>
+                    <!-- Metronom und Tempo als ein Block: das Pendel schlägt im eingestellten Tempo -->
+                    <div class="tempo-gruppe">
+                        <button class="metro-btn" id="metronomeBtn" title="Metronom: tippen an/aus, wischen = Lautstärke (rechts/oben lauter)">
+                            <svg viewBox="0 0 24 24"><path d="M8 21h8l-3-17h-2z" /><path d="M6 21h12" />
+                                <!-- Pendel: dreht um den Drehpunkt (12|14), trainer.js schwenkt es im Schlag -->
+                                <g id="metroArm" class="metro-arm"><path d="M12 14V4" /><rect x="10.6" y="7" width="2.8" height="2.4" rx=".6" /></g></svg>
+                            <b class="bf-wert" id="metroWert"></b>
+                        </button>
+                        <!-- Tempo: ‹ › tippen oder wischen (rechts/oben schneller, links/unten langsamer) -->
+                        <div class="tempo-box swipe-box" id="tempoBox" tabindex="0" role="slider" aria-label="Tempo in Prozent"
+                            title="Wischen: rechts/oben schneller, links/unten langsamer">
+                            <button class="chev" data-step="-1" aria-label="langsamer">‹</button>
+                            <div class="t-val"><small>Tempo</small><b id="tempoShort">100 %</b><span id="bpmDisplay">– BPM</span></div>
+                            <button class="chev" data-step="1" aria-label="schneller">›</button>
+                        </div>
                     </div>
                 </div>
             </div>

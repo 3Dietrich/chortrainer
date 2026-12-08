@@ -394,7 +394,6 @@ async function loadSelectedSong() {
         const ersterTakt = parseInt(xmlDoc.querySelector('part > measure')?.getAttribute('number'), 10);
         taktOffset = Number.isNaN(ersterTakt) ? 0 : ersterTakt - 1;
         globalThis.tvTaktOffset = taktOffset;
-        document.getElementById('taktNummer').value = 1 + taktOffset;
         // Klangwechsel: die Noten bleiben, wo sie sind
         scrollNachRender = pendingResume ? null : (stelleHolen(file)?.scroll || 0);
         if (scrollNachRender) api.customScrollHandler = KEIN_ROLLEN;
@@ -604,6 +603,8 @@ function kopfzeileSetzen(score) {
 /* --- Score geladen: Buttons erzeugen, Tracks konfigurieren --- */
 api.scoreLoaded.on(score => {
     kopfzeileSetzen(score);
+    tonAufScore(score);   // Transposition vor Midi und Zeichnen (alphaTab baut beides gleich danach)
+    tonAnzeigen();
     baseTempo = score.tempo || 120;
     // Tempowechsel: der %-Regler wirkt als Faktor auf jedes notierte Tempo, die
     // BPM-Anzeige zeigt das Tempo des Takts, in dem die Wiedergabe gerade steht
@@ -876,6 +877,7 @@ let gesangStufe = null;   // geladene Tempo-Stufe in %
 let gesangCtx = null;
 let gesangLauf = null;    // { quellen, ctxStart, pos, tempo, abw } während des Abspielens
 let gesangTempo = null;   // Tempo der Puffer in gesangPuffer
+let gesangTon = 0;        // Transposition der Puffer in gesangPuffer (Halbtöne)
 let gesangPuffer = {};    // Trackname -> AudioBuffer (passend zu gesangTempo)
 let gesangRechnet = false;
 let gesangPartitur = '';  // MusicXML-Text des geladenen Lieds (Abgleich mit stand.txt)
@@ -1047,7 +1049,10 @@ async function gesangVorbereiten(tempo) {
         gesangStufe = stufe;
         updateTrackVolumes();
     }
-    const rest = tempo * 100 / stufe;
+    // Transposition: Puffer um r länger dehnen und mit r schneller abspielen (playbackRate),
+    // so stimmt die Dauer wieder und die Tonhöhe liegt um ton Halbtöne verschoben
+    const tonJetzt = ton, r = Math.pow(2, tonJetzt / 12);
+    const rest = tempo * 100 / stufe / r;
     const namen = Object.keys(gesang).filter(n => gesang[n].roh);
     let puffer = {};
     if (Math.abs(rest - 1) < 0.005) {
@@ -1080,6 +1085,7 @@ async function gesangVorbereiten(tempo) {
     if (nr !== gesangAuftrag) return;
     gesangPuffer = puffer;
     gesangTempo = tempo;
+    gesangTon = tonJetzt;
     gesangRechnet = false;
 }
 
@@ -1106,8 +1112,8 @@ function gesangFolgen(zeitMs) {
     const laeuft = api.playerState === 1 && !einzaehlPhase;
     if (!laeuft) { gesangStopp(); return; }
     const tempo = api.playbackSpeed || 1;
-    if (gesangTempo !== tempo) {
-        // Puffer passen (noch) nicht zum Tempo: still, bis sie fertig sind
+    if (gesangTempo !== tempo || gesangTon !== ton) {
+        // Puffer passen (noch) nicht zu Tempo oder Ton: still, bis sie fertig sind
         gesangStopp();
         if (!gesangRechnet) gesangVorbereiten(tempo);
         return;
@@ -1126,14 +1132,16 @@ function gesangFolgen(zeitMs) {
         gesangStopp();
     }
     const vorlauf = 0.03;
+    const r = Math.pow(2, gesangTon / 12);   // Puffer sind um r gedehnt
     const l = { quellen: [], ctxStart: ctx.currentTime + vorlauf, pos: ziel + vorlauf * tempo, abw: 0 };
     for (const n of namen) {
         const b = gesangPuffer[n];
         if (!b) continue;
         const q = ctx.createBufferSource();
         q.buffer = b;
+        q.playbackRate.value = r;
         q.connect(gesang[n].gain);
-        if (l.pos / tempo < b.duration) q.start(l.ctxStart, Math.max(0, l.pos / tempo));
+        if (l.pos / tempo * r < b.duration) q.start(l.ctxStart, Math.max(0, l.pos / tempo * r));
         l.quellen.push(q);
     }
     gesangLauf = l;
@@ -2082,6 +2090,98 @@ makeSwipe(document.getElementById('tempoBox'), () => currentTempoFactor, (f0, n)
     if (ziel !== currentTempoFactor) setTempoFactor(ziel);
 });
 
+/* --- Transponieren (@dd 20261208): ±6 Halbtöne, 0 = Original, gilt für alle Lieder und Stimmen ---
+   alphaTab verschiebt Noten und Wiedergabe über staff.transpositionPitch; die Tonart rechnet der
+   Trainer selbst um (alphaTab lässt sie stehen), die Schreibweise der Töne ergibt sich dann aus ihr.
+   Der Gesang folgt beim Abspielen (gesangVorbereiten / gesangFolgen). */
+const TON_KEY = 'chorTrainerTon';
+let ton = Math.max(-6, Math.min(6, parseInt(localStorage.getItem(TON_KEY), 10) || 0));
+const TONART_DUR = { '-7': 'Ces', '-6': 'Ges', '-5': 'Des', '-4': 'As', '-3': 'Es', '-2': 'B', '-1': 'F', 0: 'C',
+    1: 'G', 2: 'D', 3: 'A', 4: 'E', 5: 'H', 6: 'Fis', 7: 'Cis' };
+const TONART_MOLL = { '-7': 'as', '-6': 'es', '-5': 'b', '-4': 'f', '-3': 'c', '-2': 'g', '-1': 'd', 0: 'a',
+    1: 'e', 2: 'h', 3: 'fis', 4: 'cis', 5: 'gis', 6: 'dis', 7: 'ais' };
+
+/** Vorzeichen (−7…7, Kreuze positiv) um n Halbtöne verschieben; höchstens 6 Vorzeichen,
+    beim Tritonus nach oben Kreuze, nach unten Be. */
+function tonartVerschieben(vz, n) {
+    if (!n) return vz;
+    let k = (((vz + 7 * n) % 12) + 12) % 12;
+    if (k > 6) k -= 12;
+    if (k === 6 && n < 0) k = -6;
+    return k;
+}
+
+/** Transposition auf die geladene Partitur legen (Original bleibt in _ton* gemerkt). */
+function tonAufScore(score) {
+    if (!score) return;
+    score.tracks.forEach(t => t.staves.forEach(st => {
+        if (st._tonTp === undefined) st._tonTp = st.transpositionPitch;
+        st.transpositionPitch = st._tonTp - ton;
+        st.bars.forEach(b => {
+            if (b._tonVz === undefined) b._tonVz = b.keySignature;
+            b.keySignature = tonartVerschieben(b._tonVz, ton);
+            // Notierte Vorzeichen (♯/♭ aus der MusicXML) passen nach dem Verschieben nicht mehr:
+            // dann setzt alphaTab sie selbst aus der neuen Tonart
+            b.voices.forEach(v => v.beats.forEach(bt => bt.notes.forEach(nt => {
+                if (nt._tonAm === undefined) nt._tonAm = nt.accidentalMode;
+                nt.accidentalMode = ton ? 0 : nt._tonAm;
+            })));
+        });
+    }));
+}
+
+/** Anzeige: Zahl (−6…+6) und die klingende Tonart darunter. */
+function tonAnzeigen() {
+    const box = document.getElementById('tonBox');
+    if (!box) return;
+    document.getElementById('tonWert').textContent = ton > 0 ? '+' + ton : ton < 0 ? '−' + (-ton) : '0';
+    box.classList.toggle('verschoben', ton !== 0);
+    box.setAttribute('aria-valuenow', ton);
+    const t = api.score && api.score.tracks.find(x => x.name && x.staves.length);
+    const b = t && t.staves[0].bars[0];
+    document.getElementById('tonArt').textContent = !b ? ''
+        : b.keySignatureType === 1 ? TONART_MOLL[b.keySignature] + '-Moll' : TONART_DUR[b.keySignature] + '-Dur';
+}
+
+function tonSetzen(n) {
+    n = Math.max(-6, Math.min(6, n));
+    if (n === ton) return;
+    ton = n;
+    localStorage.setItem(TON_KEY, String(ton));
+    tonAnzeigen();
+    if (!api.score) return;
+    tonAufScore(api.score);
+    tonAnzeigen();
+    // Wiedergabe neu aufbauen, an derselben Stelle weiter (wie beim Umschalten der Fassung)
+    const warAn = api.playerState === 1;
+    const tick = api.tickPosition;
+    if (warAn) api.pause();
+    api.loadMidiForScore();
+    updateTrackVolumes();
+    api.tickPosition = tick;
+    if (Object.keys(gesang).length) gesangVorbereiten(api.playbackSpeed || 1);
+    if (warAn) setTimeout(() => api.play(), 50);
+    const y = window.scrollY;
+    api.render();
+    window.scrollTo(0, y);
+    requestAnimationFrame(() => window.scrollTo(0, y));
+}
+
+makeSwipe(document.getElementById('tonBox'), () => ton, (t0, n) => tonSetzen(t0 + n), 24);
+
+// Zweimal schnell auf die Zahl (nicht auf ‹ ›): zurück zum Original
+(() => {
+    const box = document.getElementById('tonBox');
+    let letzt = 0, start = null;
+    box.addEventListener('pointerdown', e => { start = e.target.closest('[data-step]') ? null : { x: e.clientX, y: e.clientY }; });
+    box.addEventListener('pointerup', e => {
+        if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) { letzt = 0; return; }
+        const jetzt = Date.now();
+        if (jetzt - letzt < 450) { letzt = 0; tonSetzen(0); } else letzt = jetzt;
+    });
+})();
+tonAnzeigen();
+
 // Tempo direkt eingeben: zweimal schnell auf die Tempo-Zahl tippen (nicht auf ‹ ›)
 // öffnet ein Feld für BPM als ganze Zahl. Enter oder daneben tippen übernimmt, Esc bricht ab.
 (() => {
@@ -2258,40 +2358,6 @@ function adjustZoom(delta) {
     setZoom(currentScale + delta);
 }
 
-/* --- Takt-Sprung --- */
-/* „Go“ wirkt wie ein Tipp auf den Takt in den Noten: einmal = Takt wählen (läuft das
-   Lied, geht es am nächsten Taktstrich dort weiter), zweimal schnell = ab dort spielen,
-   mit Einzählen nach Einstellung. Enter im Feld zählt wie ein einfacher Klick.
-   Mit Bereich und einem Takt darin: Go spielt den Bereich ab seinem Anfang. */
-let goZeit = 0;
-function jumpTo() {
-    // Eingabe ist die angezeigte Taktnummer, Index = Nummer - Versatz - 1
-    const idx = parseInt(document.getElementById('taktNummer').value) - taktOffset - 1;
-    if (!api.score || !api.tickCache || !(idx >= 0 && idx < api.score.masterBars.length)) return;
-    const jetzt = Date.now();
-    const doppelt = jetzt - goZeit < 450;
-    goZeit = doppelt ? 0 : jetzt;
-    if (bereich && idx >= bereich.von && idx <= bereich.bis) {
-        // Go auf einen Takt im Bereich (der Anfang steht im Feld): der Bereich bleibt, es
-        // spielt ab seinem Anfang, mit Einzählen nach Einstellung; läuft es, startet es dort neu.
-        sprungAbbrechen();
-        if (api.playerState === 1) {
-            if (isCountIn) neuStarten(bereich.start); else api.tickPosition = bereich.start;
-        } else {
-            api.tickPosition = bereich.start;
-            handlePlayClick(true);
-        }
-        goZeit = 0;
-        toggleSheet(false);
-        return;
-    }
-    anker = idx;
-    if (bereich) bereichAufheben();
-    if (doppelt) abTaktSpielen(idx);
-    else taktWaehlen(idx, null);
-    toggleSheet(false);
-}
-
 /* --- Play/Pause mit AudioContext-Workaround --- */
 
 // Stimmen-Lautstärken gelten erst, wenn der Player die Noten geladen hat. Beim
@@ -2401,16 +2467,6 @@ api.playerStateChanged.on(args => {
     });
 });
 
-/* --- Takt-Feld: beim Antippen ist die alte Zahl markiert, Tippen ersetzt sie
-       (sonst wird aus 7 schnell 47). iOS setzt die Einfügemarke erst nach dem
-       Fokus, deshalb kurz verzögert markieren. --- */
-(() => {
-    const feld = document.getElementById('taktNummer');
-    const alles = () => setTimeout(() => feld.setSelectionRange(0, feld.value.length), 0);
-    feld.addEventListener('focus', alles);
-    feld.addEventListener('pointerup', e => { if (document.activeElement === feld) alles(); });
-})();
-
 /* --- Tipps in die Noten ---
    alphaTabs eigene Auswahl ist aus (enableUserInteraction: false), sie springt beim
    Loslassen sofort. Der Trainer regelt es selbst:
@@ -2478,7 +2534,6 @@ api.beatMouseUp.on(beat => {
     if (!doppelt && note && api.playerState !== 1) { noteSpielen(note); return; }
     if (bereich) bereichAufheben();
     if (doppelt) {
-        taktFeldSetzen(a);
         abTaktSpielen(a, note);
     } else {
         taktWaehlen(a, note);
@@ -2514,14 +2569,6 @@ function taktStart(idx) {
         if (lk) return lk.start;
     }
     return api.tickCache.getMasterBarStart(api.score.masterBars[idx]);
-}
-
-function taktFeldSetzen(idx) {
-    const feld = document.getElementById('taktNummer');
-    feld.value = idx + 1 + taktOffset;
-    feld.classList.remove('flash');
-    void feld.offsetWidth;          // Animation neu starten
-    feld.classList.add('flash');
 }
 
 function taktWaehlen(idx, note) {
@@ -2722,9 +2769,6 @@ function bereichAnwenden(nurZeigen = false) {
     bereich.bis = e.masterBar.index;
     bereich.bisBis = bereich.ende - e.start;
     el.classList.add('mit-bereich');
-    // Takt-Feld (Go) zeigt den Takt, in dem der Bereich anfängt
-    const feld = document.getElementById('taktNummer');
-    if (feld && feld.value !== String(bereich.von + 1 + taktOffset)) taktFeldSetzen(bereich.von);
     taktWahlZeigen();
     if (!nurZeigen) bereichAnSpieler();
 }
@@ -3443,8 +3487,8 @@ const HILFE = [
         'Aufnahme anhören: spielt eine echte Aufnahme des Liedes. Noch einmal tippen schließt sie. Gibt es nicht bei jedem Lied.'],
     ['Lied hören', '#hpDl', '<span class="k">{svg:#hpDl} MP3</span>',
         'MP3: speichert die Aufnahme auf dem Gerät, zum Anhören auch ohne Trainer.'],
-    ['Üben', '.takt-box', '<span class="k hell">12</span><span class="k rot">Go</span>',
-        'Takt: Nummer eintippen und „Go“ drücken, das wirkt wie ein Tipp auf diesen Takt in den Noten. Steht das Lied, geht es beim Abspielen dort los; läuft es, geht es am nächsten Taktstrich dort weiter. Zweimal schnell „Go“ spielt ab diesem Takt, mit Einzählen, wenn es eingestellt ist. Mit markiertem Bereich steht dessen Anfang im Feld; „Go“ auf einen Takt im Bereich behält ihn und spielt ab seinem Anfang.'],
+    ['Üben', '#tonBox', '<span class="k">‹ Ton 0 ›</span>',
+        'Transponieren: ‹ singt einen Halbton tiefer, › einen höher, bis 6 Halbtöne. Noten, Klavier und Gesang gehen mit, darunter steht die neue Tonart. Gilt für alle Lieder, bis man es zurückstellt; rot heißt verschoben. Zweimal schnell auf die Zahl tippen: wieder Original (0).'],
     ['Üben', '#tempoBox', '<span class="k">‹ 100 % ›</span>',
         'Tempo: ‹ macht langsamer, › schneller. 100 % ist das Originaltempo, darunter steht es in Schlägen pro Minute (BPM). Zweimal schnell auf die Zahl tippen: Tempo in BPM direkt eintippen.'],
     ['Üben', '#bereichLoopBtn', '<span class="k">{svg:#bereichLoopBtn}</span>',
