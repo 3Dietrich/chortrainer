@@ -670,6 +670,32 @@ def mp3(wav, ziel):
 KANON_MAENNER = [('de2', -1, 0.8, 1.0), ('de6', -1, 1.0, 2 ** (3 / 12))]
 
 
+def phrasen_ausgleich(y, sr, fenster=2.5, grenze_db=6.0):
+    """Kanon (@dd 20261208, „der erste Teil klingt immer am lautesten“): MBROLA singt manche Zeilen
+    hörbar lauter (gemessen: Zeile ① 3-6 dB über den anderen, in jeder Stimme). Die Lautheit über
+    gleitende {fenster} s angleichen, nur an klingenden Stellen gemessen, höchstens ±grenze_db,
+    damit jede Zeile gleich laut ankommt; Silben und Vibrato bleiben unberührt."""
+    w = max(1, int(0.05 * sr))
+    n = len(y) // w
+    if n < 4:
+        return y
+    e = np.sqrt((y[:n * w].reshape(n, w) ** 2).mean(1))
+    aktiv = e > 0.03 * e.max()
+    if not aktiv.any():
+        return y
+    k = max(1, int(fenster / 0.05))
+    kern = np.hanning(2 * k + 1)
+    leistung = np.convolve(np.where(aktiv, e ** 2, 0), kern, 'same')
+    gewicht = np.convolve(aktiv.astype(float), kern, 'same')
+    glatt = np.sqrt(leistung / np.maximum(gewicht, 1e-9))
+    ziel = np.sqrt(np.mean(e[aktiv] ** 2))
+    g = np.clip(ziel / np.maximum(glatt, 1e-9), 10 ** (-grenze_db / 20), 10 ** (grenze_db / 20))
+    g[gewicht < 1e-3] = 1.0
+    # Fenster-Werte auf Abtastwerte ziehen (Mitte je Fenster), Rest mit dem letzten Wert
+    gs = np.interp(np.arange(len(y)), np.arange(n) * w + w / 2, g)
+    return y * gs
+
+
 def klang_fuer(name):
     """{'db', 'okt', 'kons', 's'} einer Spur: Stimme und wie sie singt."""
     m = re.match(r'einsatz (\d+)$', name.lower())
@@ -788,6 +814,8 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
             x, sr = sf.read(roh)
             sr = int(round(sr * klang['s']))
             x = auf_sr(lautstaerke_vibrato(x, sr, zeilen, klang['kons']), sr)
+            if re.match(r'einsatz \d+$', name.lower()):
+                x = phrasen_ausgleich(x, SR)   # Kanon: jede Zeile gleich laut
             y = hall(x, SR)
             # Gleich laut nach Lautheit (RMS der klingenden Stellen), nicht nach Spitze:
             # Frauen- und Männerstimme, Summen und Text passen so zueinander. Die Stimmen
