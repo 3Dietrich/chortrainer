@@ -125,6 +125,8 @@ svg { display: block; }
     align-items: center;
     flex-shrink: 0;
 }
+/* hidden muss gegen display:flex gewinnen (Lieder ohne Strophen, Kanons) */
+.strophewrap[hidden] { display: none; }
 #stropheSelect {
     appearance: none;
     -webkit-appearance: none;
@@ -1456,10 +1458,6 @@ body.touch-liste .songwrap { cursor: pointer; }
 .liedliste-zeile.gesperrt { color: var(--mute); opacity: 0.7; }
 .liedliste-zeile:not(.gesperrt):not(.aktiv):active { background: rgba(255, 255, 255, 0.12); }
 
-/* Kanon-Wahl (Solo/Rein/Voll) am Handy ganz lesbar: etwas mehr Mindestbreite als bei Strophen */
-@media (max-width: 600px) { .strophewrap.kanon { min-width: 76px; } }
-@media (max-width: 360px) { .strophewrap.kanon { min-width: 66px; } #stropheSelect { padding-right: 18px; } }
-
 /* Kanon-Markierungen (trainer.js kanonMarken): wo die anderen Einsätze gerade singen.
    Dünner Strich durch den Takt in der Farbe des Einsatzes, darüber die Nummer. */
 .kanon-marke {
@@ -1482,4 +1480,33 @@ body.touch-liste .songwrap { cursor: pointer; }
     color: #fff;
     font: 700 13px/18px -apple-system, BlinkMacSystemFont, sans-serif;
     text-align: center;
+}
+
+/* Kanon-Stimmenleiste (trainer.js kanonErmitteln): Knopf an = Farbe der Stimme, aus = grau;
+   blitzt bei jedem gesungenen Ton. Links „Kanon“ (Einsätze nacheinander) statt „Alle“. */
+.kanon-leiste .toggle-voice-btn.active { background: var(--farbe, var(--red)); color: #fff; }
+.kanon-leiste .toggle-voice-btn:not(.active) { opacity: 0.45; }
+.kanon-leiste .toggle-voice-btn.blitz { animation: knopfBlitz 0.28s ease-out; }
+@keyframes knopfBlitz {
+    0% { filter: brightness(1.9); box-shadow: 0 0 0 3px var(--farbe, var(--red)); }
+    100% { filter: none; box-shadow: 0 0 0 0 transparent; }
+}
+/* „② setzt ein“ blitzt in den Noten an der Stelle von ① auf */
+.kanon-einsatz {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--farbe);
+    color: #fff;
+    font: 700 13px/18px -apple-system, BlinkMacSystemFont, sans-serif;
+    white-space: nowrap;
+    animation: kanonEinsatz 1.6s ease-out forwards;
+}
+@keyframes kanonEinsatz {
+    0% { transform: scale(1.35); opacity: 1; }
+    20% { transform: scale(1); }
+    75% { opacity: 1; }
+    100% { opacity: 0; }
 }

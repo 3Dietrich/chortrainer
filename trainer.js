@@ -321,6 +321,9 @@ async function loadSelectedSong() {
     // Strophen gehören zum alten Lied: bis zur neuen Berechnung (midiLoaded) ganzes Lied
     strophe = 0;
     strophenBereiche = [];
+    // Kanon-Stand gehört zum alten Lied (sonst dämpft er Spuren des neuen bis midiLoaded)
+    kanonInfo = null;
+    clearTimeout(kanonUhr); kanonUhr = null;
     if (bereich) bereichAufheben();
     else api.playbackRange = null;
     // Eintrag "Chor-Login" in der Songauswahl: Auswahl zurücksetzen, zur Anmeldung
@@ -670,8 +673,12 @@ function generateVoiceButtons(score) {
     const allBtn = document.createElement('button');
     allBtn.className = 'v-btn all';
     allBtn.id = 'voice-btn-all';
-    allBtn.innerText = 'Alle';
-    allBtn.onclick = () => resetVoices();
+    // Kanon (@dd 20261208): links der Schalter „Kanon“ statt „Alle“ (kanonSchalter)
+    const kanonLied = trackMap.allMusicalTracks.filter(t => /^Einsatz \d$/.test(spurName(t))).length > 1;
+    container.classList.toggle('kanon-leiste', kanonLied);
+    allBtn.innerText = kanonLied ? 'Kanon' : 'Alle';
+    allBtn.title = kanonLied ? 'Stimmen nacheinander einsetzen lassen' : '';
+    allBtn.onclick = () => kanonLied ? kanonSchalter() : resetVoices();
     container.appendChild(allBtn);
 
     // Stimmname normalisieren (z.B. "Sopran 1" → "Sopran")
@@ -713,7 +720,10 @@ function generateVoiceButtons(score) {
         // Kanon (@dd 20261208): „Einsatz 2“ heißt im Knopf ② wie im Notenblatt
         const einsatz = item.name.replace(/\u00a0/g, ' ').match(/^Einsatz (\d)$/);
         const numMatch = einsatz ? null : item.name.match(/\d+/);
-        if (einsatz) spanShort.innerText = '①②③④⑤⑥⑦⑧⑨'[+einsatz[1] - 1];
+        if (einsatz) {
+            spanShort.innerText = '①②③④⑤⑥⑦⑧⑨'[+einsatz[1] - 1];
+            btn.style.setProperty('--farbe', KANON_FARBEN[(+einsatz[1] - 1) % KANON_FARBEN.length]);
+        } else if (/^Ostinato/i.test(item.name)) btn.style.setProperty('--farbe', OSTINATO_FARBE);
         if (numMatch) {
             const nr = document.createElement('small');
             nr.className = 'v-nr';
@@ -756,6 +766,8 @@ if (window.ResizeObserver && document.getElementById('voiceControls'))
 
 /** Einzelne Stimme an-/abwählen. */
 function toggleTrack(index) {
+    // Kanon: ① bleibt immer an (die eine sichtbare Stimme)
+    if (kanonInfo && index === kanonInfo.einsaetze[0].index) return;
     if (activeTracks.has(index)) {
         activeTracks.delete(index);
     } else {
@@ -763,7 +775,8 @@ function toggleTrack(index) {
     }
     updateTrackButtons();
     updateTrackVolumes();
-    if (isSoloView) updateView();
+    if (kanonInfo) kanonMarken();
+    else if (isSoloView) updateView();
     saveSettings();
 }
 
@@ -786,7 +799,7 @@ function updateTrackButtons() {
         if (on) names.push(btn.querySelector('.btn-long-text').innerText);
     });
     const allBtn = document.getElementById('voice-btn-all');
-    if (allBtn) allBtn.classList.toggle('active', activeTracks.size === 0);
+    if (allBtn) allBtn.classList.toggle('active', kanonInfo ? kanonAn : activeTracks.size === 0);
 
     const label = document.getElementById('soloLabel');
     // „ zeigen“ steht daneben (index.html) und fällt auf schmalen Bildschirmen weg
@@ -1433,6 +1446,12 @@ function updateBgDisplay() {
 
 /* --- Loop (nutzt AlphaTab's native isLooping-Property) --- */
 function toggleLoop() {
+    if (kanonInfo) {
+        kanonLoop = !kanonLoop;
+        kanonStandMerken();
+        loopAnwenden();
+        return;
+    }
     isLooping = !isLooping;
     loopAnwenden();
     document.getElementById('loopBtn').classList.toggle('active', isLooping);
@@ -2775,8 +2794,9 @@ function bereichAufheben() {
 // derselbe Knopf das ganze Lied (wie der Schalter in den Einstellungen). Aus: hell,
 // an: rot. Die Wiederholungszeichen folgen dem Bereichs-Loop.
 function loopAnwenden() {
-    // Kanon „Reinkommen“/„Alle zugleich“: immer im Kreis, sonst bricht der Kanon nach einer Runde ab
-    const an = bereich ? bereichLoop : (kanonInfo && strophe > 0) ? true : isLooping;
+    // Kanon: eigener Loop-Stand je Lied, Vorgabe an (ein Kanon lebt vom Rundlauf)
+    const an = bereich ? bereichLoop : kanonInfo ? kanonLoop : isLooping;
+    document.getElementById('loopBtn')?.classList.toggle('active', bereich ? isLooping : an);
     api.isLooping = an;
     const knopf = document.getElementById('bereichLoopBtn');
     if (knopf) {
@@ -3223,9 +3243,10 @@ function zugangAnwenden() {
     if (hatZugang || !MIT_LOGIN) return;
     const select = document.getElementById('songSelect');
     if (hatKanon && KANON_OPTIONEN.length) {
-        // Nur Kanons: alle anderen Lieder verschwinden ganz (auch die freien)
+        // Nur Kanons: alle anderen Lieder verschwinden ganz (auch die freien); unten der Weg zu allen Liedern
         Array.from(select.options).forEach(o => { if (o.dataset.kanon === undefined) o.remove(); });
-        if (!select.selectedOptions[0]) select.selectedIndex = 0;
+        select.add(new Option('🔑 Alle Lieder: Chor-Login', LOGIN_WERT));
+        if (!select.selectedOptions[0] || select.value === LOGIN_WERT) select.selectedIndex = 0;
         return;
     }
     // Ohne Login: Kanons nicht einzeln, nur der Login-Eintrag
@@ -3474,7 +3495,7 @@ const HILFE = [
         'Rückmelden: Wünsche oder Fehler an den Trainer-Betreuer schicken, mit einem Foto der jetzigen Notenansicht. Im Bild rot markieren, was gemeint ist, Persönliches schwärzen. Name freiwillig. Nur mit Chor-Login.']
 ];
 HILFE.push(['Kopfzeile', '.strophewrap', '<span class="k">Alle Strophen</span><span class="k hell">Strophe 2</span>',
-    'Strophe: bei Liedern mit mehreren Strophen spielt „Strophe 2“ nur diesen Durchgang, von der Strophe bis zum Ende ihres Refrains (die letzte bis zum Schluss). Mit Loop wird nur sie wiederholt. Ein markierter Bereich gilt vor der Strophe. „Alle Strophen“ spielt das ganze Lied. Beim Kanon steht hier „Einzelstimme“ (nur ①, singt einfach durch), „Reinkommen“ (① fängt an, ② ③ … setzen nacheinander ein, dann läuft der Kanon immer weiter) oder „Alle zugleich“ (alle Einsätze von Anfang an, immer im Kreis).']);
+    'Strophe: bei Liedern mit mehreren Strophen spielt „Strophe 2“ nur diesen Durchgang, von der Strophe bis zum Ende ihres Refrains (die letzte bis zum Schluss). Mit Loop wird nur sie wiederholt. Ein markierter Bereich gilt vor der Strophe. „Alle Strophen“ spielt das ganze Lied.']);
 HILFE.push(['Einstellungen (Zahnrad)', '#kanonRow', '<span class="k hell">Kanons</span>',
     'Kanons: zeigt die Kanons zusätzlich unten in der Liedliste oder blendet sie wieder aus. Nur mit Chor-Login; wer sich als Kanon-Gast anmeldet, sieht ohnehin nur die Kanons.']);
 // Admin-Regler für den Pegel je Stimme (nur Hörseite am Mac, ?admin): siehe pegelAdmin()
@@ -4308,12 +4329,28 @@ function strophenGemerkt() {
 }
 
 /* Kanon (@dd 20261208): Die Partitur ist eine Runde der Melodie lang (wie im Druck). Stimmen „Einsatz 1“
-   … „Einsatz n“ singen sie reihum versetzt, Einsatz k beginnt im k-ten Abschnitt mit ①; in der Schleife
-   ergibt das den vollen Kanon. Die Wahl in der Kopfzeile (Variable strophe):
-     0 „Einzelstimme“  nur Einsatz 1, singt einfach durch (Loop wie eingestellt)
-     1 „Reinkommen“    Einsatz k wird erst ab seinem Abschnitt hörbar, danach bleibt er (Loop immer an)
-     2 „Alle zugleich“ alle Einsätze von Anfang an (Loop immer an)
-   Ostinato: bei „Reinkommen“ und „Alle zugleich“ von Anfang an dabei, bei „Einzelstimme“ still. */
+   … „Einsatz n“ singen sie reihum versetzt, Einsatz k beginnt im k-ten Abschnitt mit dem Anfang; in der
+   Schleife ergibt das den vollen Kanon. Zu sehen ist nur Einsatz 1 (+ Ostinato).
+   Bedienung (Grilling @dd 20261208) in der Stimmenleiste:
+     ① ② ③ … O   Knopf an = Stimme hörbar (farbig, blitzt bei jedem Ton), aus = still (grau, keine Marke);
+                 ① bleibt immer an. Gemerkt je Lied wie sonst die Stimmenwahl (activeTracks).
+     „Kanon“     an: ① fängt allein an, die anderen setzen an ihrer Stelle nacheinander ein (Knopf-Tipp geht
+                 vor); aus: es singt, was die Knöpfe sagen. Vorgabe an, Loop beim Kanon Vorgabe an.
+   Kanon-Schalter und Loop je Lied in KANON_STAND_KEY. */
+const KANON_STAND_KEY = 'chorTrainerKanonStand';   // { "<Lied>": { an: bool, loop: bool } }
+const KANON_FARBEN = ['#f85454', '#2f7de1', '#1f9d55', '#9b4dd8', '#e08a00', '#0f9aa8', '#c2417a', '#6b7280', '#8a6d3b'];
+const OSTINATO_FARBE = '#8a6d3b';
+let kanonAn = true;      // Schalter „Kanon“: Einsätze kommen nacheinander herein
+let kanonLoop = true;    // Loop beim Kanon (eigener Stand, damit der allgemeine Loop unberührt bleibt)
+
+function kanonStand() {
+    try { return JSON.parse(localStorage.getItem(KANON_STAND_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function kanonStandMerken() {
+    const g = kanonStand();
+    g[lastLoadedFile] = { an: kanonAn, loop: kanonLoop };
+    try { localStorage.setItem(KANON_STAND_KEY, JSON.stringify(g)); } catch (e) {}
+}
 
 function kanonErmitteln() {
     kanonInfo = null;
@@ -4331,20 +4368,42 @@ function kanonErmitteln() {
     if (!Number.isInteger(lang)) return null;
     einsaetze.forEach((e, k) => { e.ab = takte[k * lang].start; });
     kanonInfo = { einsaetze, ostinato };
+    kanonTexteFaerben();
+    // Stand dieses Lieds: Schalter und Loop, Knöpfe ohne gemerkte Wahl alle an, ① immer
+    const st = kanonStand()[lastLoadedFile] || {};
+    kanonAn = st.an !== false;
+    kanonLoop = st.loop !== false;
+    if (!activeTracks.size) [...einsaetze.map(e => e.index), ...ostinato].forEach(i => activeTracks.add(i));
+    activeTracks.add(einsaetze[0].index);
+    clearTimeout(kanonUhr); kanonUhr = null;
+    kanonDrinAb(api.tickPosition, true);
+    updateTrackButtons();
+    updateTrackVolumes();
     return kanonInfo;
 }
 
-// Lautstärke einer Kanon-Spur nach der Kanon-Wahl (1 = voll, 0 = still), null = keine Kanon-Spur
+// Lautstärke einer Kanon-Spur (1 = hörbar, 0 = still), null = keine Kanon-Spur
 function kanonFaktor(i) {
     if (!kanonInfo) return null;
-    const istEinsatz = kanonInfo.einsaetze.some(e => e.index === i);
-    if (!istEinsatz && !kanonInfo.ostinato.includes(i)) return null;
-    if (strophe === 0) return i === kanonInfo.einsaetze[0].index ? 1 : 0;
-    if (strophe === 1) return !istEinsatz || kanonDrin.has(i) ? 1 : 0;
+    const e = kanonInfo.einsaetze.find(x => x.index === i);
+    if (!e && !kanonInfo.ostinato.includes(i)) return null;
+    if (!activeTracks.has(i)) return 0;
+    if (kanonAn && e && !kanonDrin.has(i)) return 0;
     return 1;
 }
 
-// „Reinkommen“: wer bis zu dieser Stelle eingesetzt hat (neu ab der Stelle, sonst nur dazu)
+// Schalter „Kanon“ (statt „Alle“ in der Stimmenleiste)
+function kanonSchalter() {
+    kanonAn = !kanonAn;
+    kanonStandMerken();
+    clearTimeout(kanonUhr); kanonUhr = null;
+    kanonDrinAb(api.tickPosition, true);
+    updateTrackButtons();
+    updateTrackVolumes();
+    kanonMarken();
+}
+
+// Wer bis zu dieser Stelle eingesetzt hat (neu ab der Stelle, sonst nur dazu)
 function kanonDrinAb(tick, neu) {
     if (!kanonInfo) return;
     if (neu) kanonDrin = new Set();
@@ -4353,7 +4412,7 @@ function kanonDrinAb(tick, neu) {
 
 // Beim Abspielen: Einsätze genau zur Taktgrenze hörbar machen (kurz vorher geplant)
 api.playerPositionChanged.on(e => {
-    if (!kanonInfo || strophe !== 1 || api.playerState !== 1) return;
+    if (!kanonInfo || !kanonAn || api.playerState !== 1) return;
     const naechster = kanonInfo.einsaetze.find(x => !kanonDrin.has(x.index));
     if (!naechster) return;
     const msJeTick = viertelMs() / 960;
@@ -4361,15 +4420,17 @@ api.playerPositionChanged.on(e => {
     if (bis > 400 || kanonUhr) return;
     kanonUhr = setTimeout(() => {
         kanonUhr = null;
-        if (strophe !== 1) return;
+        if (!kanonAn || !kanonInfo) return;
         kanonDrin.add(naechster.index);
         updateTrackVolumes();
         kanonMarken();
+        // Einsetzen zeigen: Hinweis an der Stelle von ① und der Knopf blitzen (nur wenn die Stimme an ist)
+        if (activeTracks.has(naechster.index)) kanonEinsatzZeigen(naechster);
     }, Math.max(0, bis - 15));
 });
 // Start von vorn (vor dem zweiten Einsatz): wieder nur ①, die anderen kommen nacheinander herein
 api.playerStateChanged.on(args => {
-    if (!kanonInfo || strophe !== 1) return;
+    if (!kanonInfo || !kanonAn) return;
     if (args.state === 1 && api.tickPosition < kanonInfo.einsaetze[1].ab) {
         clearTimeout(kanonUhr); kanonUhr = null;
         kanonDrinAb(api.tickPosition, true);
@@ -4378,29 +4439,37 @@ api.playerStateChanged.on(args => {
     }
 });
 
-/* Kanon-Markierungen (@dd 20261208): Zu sehen ist nur die Melodie (Einsatz 1). Jeder andere hörbare Einsatz
-   zeigt als farbige Marke (② ③ …) über den Noten, wo er gerade singt: an der Stelle, die um seinen Einsatz
-   versetzt ist, reihum. Die Stimmenknöpfe wählen, welche Marken zu sehen sind (keiner gewählt = alle). */
-const KANON_FARBEN = ['#f85454', '#2f7de1', '#1f9d55', '#9b4dd8', '#e08a00', '#0f9aa8', '#c2417a', '#6b7280', '#8a6d3b'];
-let kanonMarkenTick = -1;
-function kanonMarken(tick = api.tickPosition) {
+// Rahmen der Notenfläche im #alphaTab-Kasten (für Marken und Hinweise)
+function kanonFlaeche() {
     const box = document.getElementById('alphaTab');
     const lookup = api.renderer && api.renderer.boundsLookup;
     const flaeche = box && box.querySelector('.at-surface');
-    const alte = box ? box.querySelectorAll('.kanon-marke') : [];
-    if (!kanonInfo || !lookup || !flaeche || !api.tickCache) { alte.forEach(e => e.remove()); return; }
+    if (!box || !lookup || !flaeche || !api.tickCache) return null;
+    const ab = box.getBoundingClientRect(), fb = flaeche.getBoundingClientRect();
+    return { box, lookup, dx: fb.left - ab.left, dy: fb.top - ab.top };
+}
+
+// Schlag in der sichtbaren Melodie (Einsatz 1) an der Stelle, an der Einsatz e beim Tick gerade ist
+function kanonSchlagBounds(f, e, tick) {
     const takte = api.tickCache.masterBars;
     const gesamt = takte[takte.length - 1].end;
-    const erster = kanonInfo.einsaetze[0].index;
-    const ab = box.getBoundingClientRect(), fb = flaeche.getBoundingClientRect();
-    const dx = fb.left - ab.left, dy = fb.top - ab.top;
+    const t = ((tick - e.ab) % gesamt + gesamt) % gesamt;
+    const fund = api.tickCache.findBeat(new Set([kanonInfo.einsaetze[0].index]), t);
+    return fund && fund.beat ? f.lookup.findBeat(fund.beat) : null;
+}
+
+/* Marken: Jeder andere hörbare Einsatz zeigt als farbiger Strich mit Nummer über den Noten, wo er gerade
+   singt (Stelle um seinen Einsatz versetzt, reihum). */
+let kanonMarkenTick = -1;
+function kanonMarken(tick = api.tickPosition) {
+    const box = document.getElementById('alphaTab');
+    const alte = box ? box.querySelectorAll('.kanon-marke') : [];
+    const f = kanonInfo && kanonFlaeche();
+    if (!f) { alte.forEach(e => e.remove()); return; }
     const da = new Map(Array.from(alte, e => [e.dataset.nr, e]));
     kanonInfo.einsaetze.forEach((e, k) => {
         if (k === 0 || !kanonFaktor(e.index)) return;
-        if (activeTracks.size && !activeTracks.has(e.index)) return;
-        const t = ((tick - e.ab) % gesamt + gesamt) % gesamt;
-        const fund = api.tickCache.findBeat(new Set([erster]), t);
-        const bb = fund && fund.beat && lookup.findBeat(fund.beat);
+        const bb = kanonSchlagBounds(f, e, tick);
         if (!bb) return;
         const v = bb.visualBounds, takt = bb.barBounds.visualBounds;
         let m = da.get(String(e.nr));
@@ -4411,26 +4480,81 @@ function kanonMarken(tick = api.tickPosition) {
             m.dataset.nr = e.nr;
             m.style.setProperty('--farbe', KANON_FARBEN[(e.nr - 1) % KANON_FARBEN.length]);
             m.innerHTML = `<b>${e.nr}</b>`;
-            box.appendChild(m);
+            f.box.appendChild(m);
         }
-        m.style.left = (dx + v.x + v.w / 2) + 'px';
-        m.style.top = (dy + takt.y) + 'px';
+        m.style.left = (f.dx + v.x + v.w / 2) + 'px';
+        m.style.top = (f.dy + takt.y) + 'px';
         m.style.height = takt.h + 'px';
     });
     da.forEach(e => e.remove());
 }
+
+// Einsetzen: „② setzt ein“ blitzt an der Stelle von ① auf (dort steht es auch in den Noten)
+function kanonEinsatzZeigen(e) {
+    knopfBlitz(e.index);
+    const f = kanonFlaeche();
+    if (!f) return;
+    const bb = kanonSchlagBounds(f, kanonInfo.einsaetze[0], api.tickPosition);
+    if (!bb) return;
+    const h = document.createElement('div');
+    h.className = 'kanon-einsatz';
+    h.style.setProperty('--farbe', KANON_FARBEN[(e.nr - 1) % KANON_FARBEN.length]);
+    h.textContent = '①②③④⑤⑥⑦⑧⑨'[e.nr - 1] + ' setzt ein';
+    h.style.left = (f.dx + bb.visualBounds.x) + 'px';
+    h.style.top = (f.dy + bb.barBounds.visualBounds.y - 30) + 'px';
+    f.box.appendChild(h);
+    setTimeout(() => h.remove(), 1600);
+}
+
+// Knopf einer Stimme kurz aufblitzen lassen (jeder gesungene Ton)
+function knopfBlitz(i) {
+    const k = document.getElementById('voice-btn-' + i);
+    if (!k) return;
+    k.classList.remove('blitz');
+    void k.offsetWidth;   // Animation neu starten
+    k.classList.add('blitz');
+}
+
+// Ton-genau: bei jedem neuen gesungenen Ton einer hörbaren Kanon-Spur blitzt ihr Knopf
+const kanonLetzterSchlag = new Map();
+api.playerPositionChanged.on(e => {
+    if (!kanonInfo || api.playerState !== 1) return;
+    [...kanonInfo.einsaetze.map(x => x.index), ...kanonInfo.ostinato].forEach(i => {
+        if (!kanonFaktor(i)) { kanonLetzterSchlag.delete(i); return; }
+        const fund = api.tickCache.findBeat(new Set([i]), e.currentTick);
+        const b = fund && fund.beat;
+        if (!b || kanonLetzterSchlag.get(i) === b) return;
+        kanonLetzterSchlag.set(i, b);
+        if (!b.isRest) knopfBlitz(i);
+    });
+});
 api.playerPositionChanged.on(e => {
     if (!kanonInfo) return;
-    // nur bei Schlagwechsel neu setzen, nicht bei jeder Meldung
+    // Marken nur bei merklicher Bewegung neu setzen, nicht bei jeder Meldung
     if (Math.abs(e.currentTick - kanonMarkenTick) < 60) return;
     kanonMarkenTick = e.currentTick;
     kanonMarken(e.currentTick);
 });
 api.renderFinished.on(() => { kanonMarkenTick = -1; kanonMarken(); });
 
+// „② setzt ein“ in den Noten in der Farbe der Stimme (alphaTab zeichnet Liedtext-Worte schwarz;
+// die Notenteile kommen nach und nach ins SVG, darum beobachten)
+function kanonTexteFaerben() {
+    if (!kanonInfo) return;
+    document.querySelectorAll('#alphaTab svg text').forEach(t => {
+        const m = /^([①②③④⑤⑥⑦⑧⑨]) setzt ein$/.exec(t.textContent);
+        if (m) t.style.fill = KANON_FARBEN['①②③④⑤⑥⑦⑧⑨'.indexOf(m[1]) % KANON_FARBEN.length];
+    });
+}
+new MutationObserver(() => kanonTexteFaerben())
+    .observe(document.getElementById('alphaTab'), { childList: true, subtree: true });
+
 function strophenErmitteln() {
     strophenBereiche = [];
-    if (kanonErmitteln()) return strophenWahlZeigen([], true);
+    // Kanon: keine Wahl in der Kopfzeile, bedient wird über die Stimmenleiste (kanonErmitteln)
+    const kanon = kanonErmitteln();
+    loopAnwenden();
+    if (kanon) return strophenWahlZeigen([]);
     const verse = Math.max(1, ...Array.from(gesangPartitur.matchAll(/<lyric[^>]*number="(\d+)"/g), m => +m[1]));
     if (api.score && api.tickCache && verse > 1) {
         const mbs = api.score.masterBars;
@@ -4442,25 +4566,20 @@ function strophenErmitteln() {
                 { start: s, ende: i + 1 < starts.length ? starts[i + 1] : takte[takte.length - 1].end }));
         }
     }
-    strophenWahlZeigen(strophenBereiche, false);
+    strophenWahlZeigen(strophenBereiche);
 }
 
-// Auswahl in der Kopfzeile: Strophen, beim Kanon „Einzelstimme“, „Reinkommen“ oder „Alle zugleich“
-// (siehe kanonErmitteln)
-function strophenWahlZeigen(bereiche, kanon) {
+// Auswahl in der Kopfzeile: Strophen (beim Kanon keine, siehe kanonErmitteln)
+function strophenWahlZeigen(bereiche) {
     strophenBereiche = bereiche;
     const wahl = document.getElementById('stropheSelect');
-    const n = kanon ? 2 : strophenBereiche.length;   // Kanon: Wahl 0 … 2
-    const mindestens = kanon ? 1 : 2;
+    const n = strophenBereiche.length;
+    const mindestens = 2;
     wahl.parentNode.hidden = n < mindestens;
-    wahl.setAttribute('aria-label', kanon ? 'Kanon' : 'Strophe');
-    wahl.parentNode.classList.toggle('kanon', !!kanon);   // kurze Kanon-Wörter ganz zeigen (style.css)
+    wahl.setAttribute('aria-label', 'Strophe');
     // Handy: kurz („Alle“, „Str. 2“), sonst ausgeschrieben
     const kurz = matchMedia('(max-width: 600px)').matches;
-    wahl.innerHTML = kanon
-        ? `<option value="0">${kurz ? 'Solo' : 'Einzelstimme'}</option><option value="1">${kurz ? 'Rein' : 'Reinkommen'}</option>` +
-          `<option value="2">${kurz ? 'Voll' : 'Alle zugleich'}</option>`
-        : `<option value="0">${kurz ? 'Alle' : 'Alle Strophen'}</option>` +
+    wahl.innerHTML = `<option value="0">${kurz ? 'Alle' : 'Alle Strophen'}</option>` +
         strophenBereiche.map((_, i) => `<option value="${i + 1}">${kurz ? 'Str.' : 'Strophe'} ${i + 1}</option>`).join('');
     const gemerkt = +(strophenGemerkt()[lastLoadedFile] || 0);
     strophe = gemerkt <= n && n >= mindestens ? gemerkt : 0;
@@ -4481,12 +4600,6 @@ function stropheWaehlen(nr) {
 /* Strophe an alphaTab geben (nur ohne Bereich; der Bereich gilt vor der Strophe).
    springen: Strich bzw. laufende Wiedergabe in die Strophe holen, wenn sie außerhalb steht. */
 function stropheAnwenden(springen) {
-    if (kanonInfo) {
-        clearTimeout(kanonUhr); kanonUhr = null;
-        kanonDrinAb(api.tickPosition, true);
-        if (api.score) updateTrackVolumes();
-        kanonMarken();
-    }
     const b = strophe ? strophenBereiche[strophe - 1] : null;
     if (!bereich) {
         if (b) {
