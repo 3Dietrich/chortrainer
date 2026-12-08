@@ -690,13 +690,16 @@ def mp3(wav, ziel):
 
 # Kanon mit Chorstimmen (@dd 20261208, Hörproben „Kanon mit S A T B“ ✓): die Einsätze singen reihum
 # 4+ Einsätze A T S B, 3 Einsätze A S B, 2 Einsätze A B; Männer eine Oktave tiefer, das Ostinato singt der Bass.
+# Bass = de1 schlicht (@dd 20261208, Ostinato-Proben: de1 „beste“, de2/de4/de6 knattern).
+# Kanon-Spuren singen gerade auf dem Ton und setzen nach Pausen weich ein (KANON_ANSATZ).
 # (Stimme, Oktave, Konsonanten-Faktor, Kehlkopf s: Klangfarbe um s verschoben, Tonhöhe bleibt; s > 1 heller)
 KANON_STIMMEN = {
     'S': ('de5', 0, 1.0, 1.0),
     'A': ('de5', 0, 1.0, 0.89),              # Kehlkopf größer: dunkler
     'T': ('de6', -1, 1.0, 2 ** (3 / 12)),
-    'B': ('de2', -1, 0.8, 0.89),
+    'B': ('de1', -1, 1.0, 1.0),
 }
+KANON_ANSATZ = (0, 70)                        # (ANSATZ_CENT, WEICH_MS) für Kanon-Spuren
 KANON_FOLGE = {2: 'AB', 3: 'ASB'}            # sonst ATSB
 kanon_anzahl = 0                              # Einsätze des Kanons, den rendern() gerade bearbeitet
 
@@ -815,7 +818,8 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
         info['sprache'] = 'en'
     vorlauf = 1.0
     chor = []
-    global kanon_anzahl
+    global kanon_anzahl, ANSATZ_CENT, WEICH_MS
+    ansatz_sonst = (ANSATZ_CENT, WEICH_MS)
     kanon_anzahl = sum(1 for name, _, _ in spuren(root) if re.match(r'einsatz \d+$', name.lower()))
     for name, part, key in (spuren(root) if mit_text else []):
         silben = silben_lesen(root, part, key, achse)
@@ -830,6 +834,7 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
         silben_laute(silben)
         klang = klang_fuer(name)
         db = klang['db']
+        ANSATZ_CENT, WEICH_MS = (KANON_ANSATZ if re.match(r'(einsatz \d+|ostinato)$', name.lower()) else ansatz_sonst)
         for tempo in TEMPI:
             f = tempo / 100
             # Langsamer singen statt dehnen: Notenzeiten strecken, Konsonanten bleiben natürlich
@@ -871,6 +876,7 @@ def rendern(lied, ziel, anhoeren=None, erzwingen=False):
             if tempo == 100:
                 chor.append(voll)
         print(f'  {name_lied}/{name} ({db}): {len(silben)} Silben' + (' auf „du“' if info['stimmen'][name] == 'vokalise' else ''))
+    ANSATZ_CENT, WEICH_MS = ansatz_sonst
     with open(os.path.join(ziel, 'stimmen.json'), 'w') as fh:
         json.dump(info, fh, ensure_ascii=False)
     # stand.txt zuletzt: bricht das Rendern ab, gilt der Ordner nicht als aktuell
