@@ -1459,3 +1459,27 @@ body.touch-liste .songwrap { cursor: pointer; }
 /* Kanon-Wahl (Solo/Rein/Voll) am Handy ganz lesbar: etwas mehr Mindestbreite als bei Strophen */
 @media (max-width: 600px) { .strophewrap.kanon { min-width: 76px; } }
 @media (max-width: 360px) { .strophewrap.kanon { min-width: 66px; } #stropheSelect { padding-right: 18px; } }
+
+/* Kanon-Markierungen (trainer.js kanonMarken): wo die anderen Einsätze gerade singen.
+   Dünner Strich durch den Takt in der Farbe des Einsatzes, darüber die Nummer. */
+.kanon-marke {
+    position: absolute;
+    width: 0;
+    border-left: 2px solid var(--farbe);
+    opacity: 0.85;
+    pointer-events: none;
+    z-index: 2;
+    transition: left 0.08s linear;
+}
+.kanon-marke b {
+    position: absolute;
+    top: -17px;
+    left: -9px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--farbe);
+    color: #fff;
+    font: 700 13px/18px -apple-system, BlinkMacSystemFont, sans-serif;
+    text-align: center;
+}

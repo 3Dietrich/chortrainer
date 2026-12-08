@@ -818,7 +818,9 @@ function updateTrackVolumes() {
             return;
         }
         // Vordergrund 100 %, Hintergrund bgAmp
-        const laut = ((allActive || activeTracks.has(i)) ? 1.0 : bgAmp) * kanonFaktor(i);
+        // Kanon: Einsätze und Ostinato nur nach der Kanon-Wahl, die Stimmenknöpfe wählen dort die Markierungen
+        const kf = kanonFaktor(i);
+        const laut = kf !== null ? kf : ((allActive || activeTracks.has(i)) ? 1.0 : bgAmp);
         const stimme = gesang[spurName(t)];
         if (stimme) {
             stimme.gain.gain.setTargetAtTime(laut * stimmPegel(t), gesangKontext().currentTime, 0.02);
@@ -1133,7 +1135,12 @@ function updateView() {
     nurKnopfZeigen();
 
     let tracksToRender = trackMap.allMusicalTracks;
-    if (isSoloView && activeTracks.size > 0) {
+    const istKanon = api.score.tracks.filter(t => /^Einsatz \d$/.test(spurName(t))).length > 1;
+    if (istKanon) {
+        // Kanon (@dd 20261208): eine Notenzeile (Einsatz 1 = die Melodie, dazu ein Ostinato), die anderen
+        // Einsätze laufen als Markierungen darüber (kanonMarken)
+        tracksToRender = tracksToRender.filter(t => /^(Einsatz 1|Ostinato)/.test(spurName(t)));
+    } else if (isSoloView && activeTracks.size > 0) {
         tracksToRender = tracksToRender.filter(t =>
             activeTracks.has(trackMap.trackToIndex.get(t))
         );
@@ -4327,11 +4334,11 @@ function kanonErmitteln() {
     return kanonInfo;
 }
 
-// Lautstärke-Faktor einer Spur durch die Kanon-Wahl (1 = wie eingestellt, 0 = still)
+// Lautstärke einer Kanon-Spur nach der Kanon-Wahl (1 = voll, 0 = still), null = keine Kanon-Spur
 function kanonFaktor(i) {
-    if (!kanonInfo) return 1;
+    if (!kanonInfo) return null;
     const istEinsatz = kanonInfo.einsaetze.some(e => e.index === i);
-    if (!istEinsatz && !kanonInfo.ostinato.includes(i)) return 1;
+    if (!istEinsatz && !kanonInfo.ostinato.includes(i)) return null;
     if (strophe === 0) return i === kanonInfo.einsaetze[0].index ? 1 : 0;
     if (strophe === 1) return !istEinsatz || kanonDrin.has(i) ? 1 : 0;
     return 1;
@@ -4357,6 +4364,7 @@ api.playerPositionChanged.on(e => {
         if (strophe !== 1) return;
         kanonDrin.add(naechster.index);
         updateTrackVolumes();
+        kanonMarken();
     }, Math.max(0, bis - 15));
 });
 // Start von vorn (vor dem zweiten Einsatz): wieder nur ①, die anderen kommen nacheinander herein
@@ -4366,8 +4374,59 @@ api.playerStateChanged.on(args => {
         clearTimeout(kanonUhr); kanonUhr = null;
         kanonDrinAb(api.tickPosition, true);
         updateTrackVolumes();
+        kanonMarken();
     }
 });
+
+/* Kanon-Markierungen (@dd 20261208): Zu sehen ist nur die Melodie (Einsatz 1). Jeder andere hörbare Einsatz
+   zeigt als farbige Marke (② ③ …) über den Noten, wo er gerade singt: an der Stelle, die um seinen Einsatz
+   versetzt ist, reihum. Die Stimmenknöpfe wählen, welche Marken zu sehen sind (keiner gewählt = alle). */
+const KANON_FARBEN = ['#f85454', '#2f7de1', '#1f9d55', '#9b4dd8', '#e08a00', '#0f9aa8', '#c2417a', '#6b7280', '#8a6d3b'];
+let kanonMarkenTick = -1;
+function kanonMarken(tick = api.tickPosition) {
+    const box = document.getElementById('alphaTab');
+    const lookup = api.renderer && api.renderer.boundsLookup;
+    const flaeche = box && box.querySelector('.at-surface');
+    const alte = box ? box.querySelectorAll('.kanon-marke') : [];
+    if (!kanonInfo || !lookup || !flaeche || !api.tickCache) { alte.forEach(e => e.remove()); return; }
+    const takte = api.tickCache.masterBars;
+    const gesamt = takte[takte.length - 1].end;
+    const erster = kanonInfo.einsaetze[0].index;
+    const ab = box.getBoundingClientRect(), fb = flaeche.getBoundingClientRect();
+    const dx = fb.left - ab.left, dy = fb.top - ab.top;
+    const da = new Map(Array.from(alte, e => [e.dataset.nr, e]));
+    kanonInfo.einsaetze.forEach((e, k) => {
+        if (k === 0 || !kanonFaktor(e.index)) return;
+        if (activeTracks.size && !activeTracks.has(e.index)) return;
+        const t = ((tick - e.ab) % gesamt + gesamt) % gesamt;
+        const fund = api.tickCache.findBeat(new Set([erster]), t);
+        const bb = fund && fund.beat && lookup.findBeat(fund.beat);
+        if (!bb) return;
+        const v = bb.visualBounds, takt = bb.barBounds.visualBounds;
+        let m = da.get(String(e.nr));
+        if (m) da.delete(String(e.nr));
+        else {
+            m = document.createElement('div');
+            m.className = 'kanon-marke';
+            m.dataset.nr = e.nr;
+            m.style.setProperty('--farbe', KANON_FARBEN[(e.nr - 1) % KANON_FARBEN.length]);
+            m.innerHTML = `<b>${e.nr}</b>`;
+            box.appendChild(m);
+        }
+        m.style.left = (dx + v.x + v.w / 2) + 'px';
+        m.style.top = (dy + takt.y) + 'px';
+        m.style.height = takt.h + 'px';
+    });
+    da.forEach(e => e.remove());
+}
+api.playerPositionChanged.on(e => {
+    if (!kanonInfo) return;
+    // nur bei Schlagwechsel neu setzen, nicht bei jeder Meldung
+    if (Math.abs(e.currentTick - kanonMarkenTick) < 60) return;
+    kanonMarkenTick = e.currentTick;
+    kanonMarken(e.currentTick);
+});
+api.renderFinished.on(() => { kanonMarkenTick = -1; kanonMarken(); });
 
 function strophenErmitteln() {
     strophenBereiche = [];
@@ -4426,6 +4485,7 @@ function stropheAnwenden(springen) {
         clearTimeout(kanonUhr); kanonUhr = null;
         kanonDrinAb(api.tickPosition, true);
         if (api.score) updateTrackVolumes();
+        kanonMarken();
     }
     const b = strophe ? strophenBereiche[strophe - 1] : null;
     if (!bereich) {
