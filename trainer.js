@@ -3269,8 +3269,10 @@ function zugangAnwenden() {
     if (hatZugang || !MIT_LOGIN) return;
     const select = document.getElementById('songSelect');
     if (hatKanon && KANON_OPTIONEN.length) {
-        // Nur Kanons: alle anderen Lieder verschwinden ganz (auch die freien); unten der Weg zu allen Liedern
-        Array.from(select.options).forEach(o => { if (o.dataset.kanon === undefined) o.remove(); });
+        // Kanon-Login (@dd 20261208): oben die Kanons, darunter die freien Lieder (Bereit), gesperrte verschwinden;
+        // unten der Weg zu allen Liedern
+        Array.from(select.options).forEach(o => { if (o.dataset.kanon === undefined && o.dataset.frei === undefined) o.remove(); });
+        KANON_OPTIONEN.slice().reverse().forEach(o => select.prepend(o));
         select.add(new Option('🔑 Alle Lieder: Chor-Login', LOGIN_WERT));
         listeAnwenden();
         if (!select.selectedOptions[0] || select.value === LOGIN_WERT) select.selectedIndex = 0;
@@ -4810,7 +4812,9 @@ function listeAnwenden() {
             const b = document.createElement('button');
             b.type = 'button';
             b.className = 'liedliste-name';
-            b.textContent = o.text;
+            // Kanons: Name ohne „Kanon:“, dafür eine eigene Marke in der Zeile
+            const kanon = o.dataset.kanon !== undefined;
+            b.textContent = kanon ? o.text.replace(/^Kanon:\s*/, '') : o.text;
             b.setAttribute('role', 'option');
             if (o.disabled) { b.disabled = true; z.classList.add('gesperrt'); }
             if (o.selected) { z.classList.add('aktiv'); b.setAttribute('aria-selected', 'true'); aktiv = z; }
@@ -4821,6 +4825,12 @@ function listeAnwenden() {
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             });
             z.appendChild(b);
+            if (kanon) {
+                const m = document.createElement('span');
+                m.className = 'liedliste-kanon';
+                m.textContent = 'Kanon';
+                z.appendChild(m);
+            }
             if (lied) {
                 const w = document.createElement('button');
                 w.type = 'button';
